@@ -33,7 +33,8 @@ Interactive docs: <http://localhost:8000/docs>
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/healthz` | Liveness check |
+| GET | `/` | Service metadata (name, version, docs links) |
+| GET | `/health` | Liveness check (alias: `/healthz`) |
 | GET | `/api/forecast?city=&station=&horizonHours=` | Hourly forecast points (24/48/72) |
 | GET | `/api/cities` | City master |
 | GET | `/api/stations?city=` | Station master (all stations if `city` omitted) |
