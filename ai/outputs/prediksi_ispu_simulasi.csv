@@ -1,0 +1,16 @@
+simulasi,daerah,tanggal_asal,tanggal_target,horizon,metode,konfigurasi,prediksi_mentah,ispu,kategori
+True,Simpang Lima,2026-12-10,2026-12-11,1,Regresi linear,regression,100.631435,101,Tidak Sehat
+True,Simpang Lima,2026-12-10,2026-12-12,2,Regresi linear,regression,97.425868,97,Sedang
+True,Simpang Lima,2026-12-10,2026-12-13,3,Regresi linear,regression,87.371102,87,Sedang
+True,Tembalang,2026-12-10,2026-12-11,1,Regresi linear,regression,110.274384,110,Tidak Sehat
+True,Tembalang,2026-12-10,2026-12-12,2,Regresi linear,regression,105.337675,105,Tidak Sehat
+True,Tembalang,2026-12-10,2026-12-13,3,Regresi linear,regression,97.906082,98,Sedang
+True,BSB,2026-12-10,2026-12-11,1,Regresi linear,regression,94.642691,95,Sedang
+True,BSB,2026-12-10,2026-12-12,2,Regresi linear,regression,93.077151,93,Sedang
+True,BSB,2026-12-10,2026-12-13,3,Regresi linear,regression,86.448133,86,Sedang
+True,Ngaliyan,2026-12-10,2026-12-11,1,Regresi linear,regression,106.363808,106,Tidak Sehat
+True,Ngaliyan,2026-12-10,2026-12-12,2,Regresi linear,regression,97.720547,98,Sedang
+True,Ngaliyan,2026-12-10,2026-12-13,3,Regresi linear,regression,89.007861,89,Sedang
+True,Banyumanik,2026-12-10,2026-12-11,1,Regresi linear,regression,99.217761,99,Sedang
+True,Banyumanik,2026-12-10,2026-12-12,2,Regresi linear,regression,91.601808,92,Sedang
+True,Banyumanik,2026-12-10,2026-12-13,3,Regresi linear,regression,83.677248,84,Sedang

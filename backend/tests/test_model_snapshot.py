@@ -1,0 +1,172 @@
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from app.data import model_store
+from app.data.model_store import (
+    SNAPSHOT_PATH,
+    ModelSnapshotError,
+    display_value,
+    load_snapshot,
+)
+
+
+@pytest.fixture()
+def payload() -> dict:
+    return json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8"))
+
+
+def _write(tmp_path: Path, data: dict) -> Path:
+    path = tmp_path / "snapshot.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def _first_prediction(data: dict) -> dict:
+    station = next(iter(data["stations"].values()))
+    return station["predictions"][0]
+
+
+def test_loads_committed_snapshot():
+    snapshot = load_snapshot()
+
+    assert snapshot.model == "ols-regression-v1"
+    assert snapshot.configuration == "regression"
+    assert snapshot.family == "Regresi linear"
+    assert snapshot.simulated is True
+    assert snapshot.origin_date.isoformat() == "2026-12-10"
+    assert len(snapshot.stations) == 5
+    assert all(len(station.predictions) == 3 for station in snapshot.stations.values())
+    assert snapshot.metrics.per_horizon_rmse == {
+        1: 16.694312,
+        2: 19.286612,
+        3: 20.36689,
+    }
+    assert snapshot.metrics.per_region_mae["Simpang Lima"] == (
+        13.035262,
+        14.59406,
+        15.393011,
+    )
+
+
+def test_daily_for_filters_horizons():
+    snapshot = load_snapshot()
+
+    assert [prediction.horizon for prediction in snapshot.daily_for("simpang-lima", 2)] == [1, 2]
+    assert snapshot.daily_for("unknown", 2) == ()
+    with pytest.raises(ValueError):
+        snapshot.daily_for("simpang-lima", 4)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected_ispu", "expected_category"),
+    [
+        (0.4, 1, "Baik"),
+        (50.4, 50, "Baik"),
+        (50.5, 51, "Sedang"),
+        (100.4, 100, "Sedang"),
+        (100.5, 101, "Tidak Sehat"),
+        (200.5, 201, "Sangat Tidak Sehat"),
+        (300.5, 301, "Berbahaya"),
+    ],
+)
+def test_display_value_rounds_half_up(raw, expected_ispu, expected_category):
+    assert display_value(raw) == (expected_ispu, expected_category)
+
+
+def test_rejects_missing_horizon(tmp_path, payload):
+    first = payload["stations"]["simpang-lima"]
+    first["predictions"].pop()
+
+    with pytest.raises(ModelSnapshotError, match="predictions harus berisi 3 baris"):
+        load_snapshot(_write(tmp_path, payload))
+
+
+def test_rejects_duplicate_horizon(tmp_path, payload):
+    predictions = payload["stations"]["simpang-lima"]["predictions"]
+    predictions[1]["horizon"] = 1
+
+    with pytest.raises(ModelSnapshotError, match="horizon duplikat"):
+        load_snapshot(_write(tmp_path, payload))
+
+
+def test_rejects_wrong_target_date(tmp_path, payload):
+    _first_prediction(payload)["targetDate"] = "2026-12-12"
+
+    with pytest.raises(ModelSnapshotError, match="targetDate harus 2026-12-11"):
+        load_snapshot(_write(tmp_path, payload))
+
+
+def test_rejects_mismatched_ispu(tmp_path, payload):
+    _first_prediction(payload)["ispu"] = 100
+
+    with pytest.raises(ModelSnapshotError, match="ispu harus 101"):
+        load_snapshot(_write(tmp_path, payload))
+
+
+def test_rejects_mismatched_category(tmp_path, payload):
+    _first_prediction(payload)["category"] = "Sedang"
+
+    with pytest.raises(ModelSnapshotError, match="category harus 'Tidak Sehat'"):
+        load_snapshot(_write(tmp_path, payload))
+
+
+def test_rejects_non_finite_raw(tmp_path, payload):
+    _first_prediction(payload)["raw"] = float("nan")
+
+    with pytest.raises(ModelSnapshotError, match="raw harus angka hingga"):
+        load_snapshot(_write(tmp_path, payload))
+
+
+def test_rejects_nonsimulated_snapshot(tmp_path, payload):
+    payload["simulated"] = False
+
+    with pytest.raises(ModelSnapshotError, match="simulated harus true"):
+        load_snapshot(_write(tmp_path, payload))
+
+
+def test_rejects_unknown_configuration(tmp_path, payload):
+    payload["configuration"] = "arima_101"
+
+    with pytest.raises(ModelSnapshotError, match="configuration harus 'regression'"):
+        load_snapshot(_write(tmp_path, payload))
+
+
+def test_rejects_unknown_station(tmp_path, payload):
+    payload["stations"]["pantai-marina"] = payload["stations"].pop("simpang-lima")
+
+    with pytest.raises(ModelSnapshotError, match="stations harus berisi tepat"):
+        load_snapshot(_write(tmp_path, payload))
+
+
+def test_rejects_region_station_mismatch(tmp_path, payload):
+    payload["stations"]["simpang-lima"]["region"] = "Tembalang"
+
+    with pytest.raises(ModelSnapshotError, match="region tidak cocok"):
+        load_snapshot(_write(tmp_path, payload))
+
+
+def test_rejects_incomplete_metrics(tmp_path, payload):
+    del payload["metrics"]["perRegionMae"]["BSB"]
+
+    with pytest.raises(ModelSnapshotError, match="perRegionMae.BSB"):
+        load_snapshot(_write(tmp_path, payload))
+
+
+def test_missing_file_raises(tmp_path):
+    with pytest.raises(ModelSnapshotError, match="tidak ditemukan"):
+        load_snapshot(tmp_path / "missing.json")
+
+
+def test_get_snapshot_reloads_when_file_changes(tmp_path, payload):
+    path = _write(tmp_path, payload)
+    first = model_store.get_snapshot(path)
+    assert first.family == "Regresi linear"
+
+    payload["family"] = "Regresi linear (diperbarui)"
+    _write(tmp_path, payload)
+    os.utime(path, None)
+    second = model_store.get_snapshot(path)
+    assert second.family == "Regresi linear (diperbarui)"

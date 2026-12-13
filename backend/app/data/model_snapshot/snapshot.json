@@ -1,0 +1,164 @@
+{
+  "model": "ols-regression-v1",
+  "configuration": "regression",
+  "family": "Regresi linear",
+  "simulated": true,
+  "originDate": "2026-12-10",
+  "generatedAt": "2026-12-13T00:00:00+07:00",
+  "source": "ai/AQI.ipynb#cell-26",
+  "metrics": {
+    "validation": {
+      "mae": 15.161244,
+      "rmse": 18.947989
+    },
+    "test": {
+      "mae": 14.945982,
+      "rmse": 18.782605
+    },
+    "naiveTestMae": 17.587524,
+    "perHorizonRmse": {
+      "1": 16.694312,
+      "2": 19.286612,
+      "3": 20.36689
+    },
+    "perRegionMae": {
+      "Simpang Lima": [13.035262, 14.59406, 15.393011],
+      "Tembalang": [13.287691, 15.712269, 17.021559],
+      "BSB": [13.283564, 15.495647, 16.124619],
+      "Ngaliyan": [13.006739, 15.419293, 16.091003],
+      "Banyumanik": [13.623609, 15.628441, 16.472958]
+    }
+  },
+  "stations": {
+    "simpang-lima": {
+      "region": "Simpang Lima",
+      "predictions": [
+        {
+          "horizon": 1,
+          "targetDate": "2026-12-11",
+          "raw": 100.631435,
+          "ispu": 101,
+          "category": "Tidak Sehat"
+        },
+        {
+          "horizon": 2,
+          "targetDate": "2026-12-12",
+          "raw": 97.425868,
+          "ispu": 97,
+          "category": "Sedang"
+        },
+        {
+          "horizon": 3,
+          "targetDate": "2026-12-13",
+          "raw": 87.371102,
+          "ispu": 87,
+          "category": "Sedang"
+        }
+      ]
+    },
+    "tembalang": {
+      "region": "Tembalang",
+      "predictions": [
+        {
+          "horizon": 1,
+          "targetDate": "2026-12-11",
+          "raw": 110.274384,
+          "ispu": 110,
+          "category": "Tidak Sehat"
+        },
+        {
+          "horizon": 2,
+          "targetDate": "2026-12-12",
+          "raw": 105.337675,
+          "ispu": 105,
+          "category": "Tidak Sehat"
+        },
+        {
+          "horizon": 3,
+          "targetDate": "2026-12-13",
+          "raw": 97.906082,
+          "ispu": 98,
+          "category": "Sedang"
+        }
+      ]
+    },
+    "bsb": {
+      "region": "BSB",
+      "predictions": [
+        {
+          "horizon": 1,
+          "targetDate": "2026-12-11",
+          "raw": 94.642691,
+          "ispu": 95,
+          "category": "Sedang"
+        },
+        {
+          "horizon": 2,
+          "targetDate": "2026-12-12",
+          "raw": 93.077151,
+          "ispu": 93,
+          "category": "Sedang"
+        },
+        {
+          "horizon": 3,
+          "targetDate": "2026-12-13",
+          "raw": 86.448133,
+          "ispu": 86,
+          "category": "Sedang"
+        }
+      ]
+    },
+    "ngaliyan": {
+      "region": "Ngaliyan",
+      "predictions": [
+        {
+          "horizon": 1,
+          "targetDate": "2026-12-11",
+          "raw": 106.363808,
+          "ispu": 106,
+          "category": "Tidak Sehat"
+        },
+        {
+          "horizon": 2,
+          "targetDate": "2026-12-12",
+          "raw": 97.720547,
+          "ispu": 98,
+          "category": "Sedang"
+        },
+        {
+          "horizon": 3,
+          "targetDate": "2026-12-13",
+          "raw": 89.007861,
+          "ispu": 89,
+          "category": "Sedang"
+        }
+      ]
+    },
+    "banyumanik": {
+      "region": "Banyumanik",
+      "predictions": [
+        {
+          "horizon": 1,
+          "targetDate": "2026-12-11",
+          "raw": 99.217761,
+          "ispu": 99,
+          "category": "Sedang"
+        },
+        {
+          "horizon": 2,
+          "targetDate": "2026-12-12",
+          "raw": 91.601808,
+          "ispu": 92,
+          "category": "Sedang"
+        },
+        {
+          "horizon": 3,
+          "targetDate": "2026-12-13",
+          "raw": 83.677248,
+          "ispu": 84,
+          "category": "Sedang"
+        }
+      ]
+    }
+  }
+}
