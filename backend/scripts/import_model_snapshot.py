@@ -53,6 +53,20 @@ HORIZONS = (1, 2, 3)
 SPLITS = ("validation", "test")
 SUPPORTED_WINNERS = ("regression",)
 MODEL_IDS = {"regression": "ols-regression-v1"}
+REGRESSION_FEATURE_NAMES = (
+    "lag_0",
+    "lag_1",
+    "lag_2",
+    "same_weekday",
+    "rolling_7",
+    "weekday_1",
+    "weekday_2",
+    "weekday_3",
+    "weekday_4",
+    "weekday_5",
+    "weekday_6",
+)
+PERIOD_KEYS = ("train", "validation", "test")
 JAKARTA = timezone(timedelta(hours=7))
 TRUTHY = {"true", "1", "yes", "y", "t"}
 METRIC_PRECISION = 6
@@ -112,6 +126,15 @@ def _parse_float(value: Any, field: str, *, minimum: float | None = None) -> flo
     return number
 
 
+def _number(value: Any, field: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise SnapshotImportError(f"{field} harus angka")
+    number = float(value)
+    if not math.isfinite(number):
+        raise SnapshotImportError(f"{field} harus angka hingga")
+    return number
+
+
 def _parse_int(value: Any, field: str) -> int:
     text = str(value or "").strip()
     try:
@@ -166,6 +189,81 @@ def _selection(path: Path) -> tuple[str, str, dict[str, Any], dict[str, Any]]:
     if not isinstance(family, str) or not family.strip():
         raise SnapshotImportError(f"selection.json.configurations.{winner}.family kosong")
     return winner, family, block, payload
+
+
+def _periods(payload: Any) -> dict[str, dict[str, str]] | None:
+    if payload is None:
+        return None
+    if not isinstance(payload, dict):
+        raise SnapshotImportError("selection.json.periods harus objek")
+    unknown = set(payload) - set(PERIOD_KEYS)
+    if unknown:
+        raise SnapshotImportError(f"selection.json.periods memiliki kunci tidak dikenal: {sorted(unknown)}")
+    periods: dict[str, dict[str, str]] = {}
+    for name, value in payload.items():
+        field = f"selection.json.periods.{name}"
+        if not isinstance(value, dict):
+            raise SnapshotImportError(f"{field} harus objek")
+        start = _parse_date(value.get("start"), f"{field}.start")
+        end = _parse_date(value.get("end"), f"{field}.end")
+        if start > end:
+            raise SnapshotImportError(f"{field}.start tidak boleh setelah {field}.end")
+        periods[name] = {"start": start.isoformat(), "end": end.isoformat()}
+    return periods
+
+
+def _features(payload: Any, winner: str) -> dict[str, Any] | None:
+    if payload is None:
+        return None
+    if not isinstance(payload, dict):
+        raise SnapshotImportError("koefisien harus objek JSON")
+    configuration = payload.get("configuration")
+    if configuration is not None and configuration != winner:
+        raise SnapshotImportError(
+            f"koefisien.configuration {configuration!r} tidak cocok dengan pemenang {winner!r}"
+        )
+    names = payload.get("featureNames")
+    if (
+        not isinstance(names, list)
+        or not names
+        or any(not isinstance(name, str) or not name.strip() for name in names)
+        or len(set(names)) != len(names)
+    ):
+        raise SnapshotImportError("koefisien.featureNames harus daftar nama unik tidak kosong")
+    if winner in MODEL_IDS and tuple(names) != REGRESSION_FEATURE_NAMES:
+        raise SnapshotImportError(f"koefisien.featureNames harus tepat {list(REGRESSION_FEATURE_NAMES)}")
+    regions = payload.get("byRegion")
+    if not isinstance(regions, dict):
+        raise SnapshotImportError("koefisien.byRegion harus objek")
+    if set(regions) != set(REGION_STATION_IDS):
+        raise SnapshotImportError(f"koefisien.byRegion harus berisi tepat {sorted(REGION_STATION_IDS)}")
+    normalized: dict[str, dict[str, dict[str, Any]]] = {}
+    for region in REGION_STATION_IDS:
+        entries = regions[region]
+        if not isinstance(entries, dict):
+            raise SnapshotImportError(f"koefisien.byRegion.{region} harus objek")
+        if set(entries) != {str(horizon) for horizon in HORIZONS}:
+            raise SnapshotImportError(
+                f"koefisien.byRegion.{region} harus berisi horizon {[str(h) for h in HORIZONS]}"
+            )
+        normalized[region] = {}
+        for horizon in HORIZONS:
+            field = f"koefisien.byRegion.{region}.{horizon}"
+            entry = entries[str(horizon)]
+            if not isinstance(entry, dict):
+                raise SnapshotImportError(f"{field} harus objek")
+            intercept = _number(entry.get("intercept"), f"{field}.intercept")
+            values = entry.get("coefficients")
+            if not isinstance(values, list) or len(values) != len(names):
+                raise SnapshotImportError(f"{field}.coefficients harus berisi {len(names)} angka")
+            coefficients = [
+                _number(value, f"{field}.coefficients[{index}]") for index, value in enumerate(values)
+            ]
+            normalized[region][str(horizon)] = {
+                "intercept": intercept,
+                "coefficients": coefficients,
+            }
+    return {"featureNames": list(names), "byRegion": normalized}
 
 
 def _predictions(path: Path, winner: str) -> tuple[date, dict[str, Any]]:
@@ -387,18 +485,21 @@ def build_snapshot(
     selection_json: Path,
     *,
     generated_at: datetime | None = None,
+    features_json: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Validate notebook exports and return a normalized snapshot payload."""
     predictions_csv = Path(predictions_csv)
     evaluation_csv = Path(evaluation_csv)
     selection_json = Path(selection_json)
 
-    winner, family, configuration, _ = _selection(selection_json)
+    winner, family, configuration, selection_payload = _selection(selection_json)
     origin, stations = _predictions(predictions_csv, winner)
     cells = _evaluation(evaluation_csv, winner)
     metrics = _metrics(cells, winner, configuration)
+    periods = _periods(selection_payload.get("periods"))
+    features = _features(features_json, winner)
 
-    return {
+    payload: dict[str, Any] = {
         "model": MODEL_IDS.get(winner, f"{winner}-v1"),
         "configuration": winner,
         "family": family,
@@ -409,6 +510,11 @@ def build_snapshot(
         "metrics": metrics,
         "stations": stations,
     }
+    if periods is not None:
+        payload["periods"] = periods
+    if features is not None:
+        payload["features"] = features
+    return payload
 
 
 def write_snapshot(payload: dict[str, Any], out_path: Path) -> None:
@@ -446,6 +552,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--selection", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--generated-at", default=None, help="ISO 8601 dengan zona waktu")
+    parser.add_argument("--features", type=Path, default=None, help="koefisien_simulasi.json")
     args = parser.parse_args(argv)
 
     moment = None
@@ -456,8 +563,25 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: --generated-at bukan ISO 8601: {args.generated_at!r}", file=sys.stderr)
             return 1
 
+    features = None
+    if args.features:
+        try:
+            features = json.loads(args.features.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            print(f"error: berkas koefisien tidak ditemukan: {args.features}", file=sys.stderr)
+            return 1
+        except json.JSONDecodeError as exc:
+            print(f"error: koefisien bukan JSON valid: {exc}", file=sys.stderr)
+            return 1
+
     try:
-        payload = build_snapshot(args.predictions, args.evaluation, args.selection, generated_at=moment)
+        payload = build_snapshot(
+            args.predictions,
+            args.evaluation,
+            args.selection,
+            generated_at=moment,
+            features_json=features,
+        )
         write_snapshot(payload, args.out)
     except (SnapshotImportError, ModelSnapshotError, OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)

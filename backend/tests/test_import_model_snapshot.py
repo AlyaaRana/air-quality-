@@ -155,6 +155,26 @@ def write_selection(path: Path, payload: dict[str, object]) -> Path:
     return path
 
 
+FEATURE_NAMES = list(importer.REGRESSION_FEATURE_NAMES)
+
+
+def feature_payload() -> dict[str, object]:
+    return {
+        "configuration": "regression",
+        "featureNames": list(FEATURE_NAMES),
+        "byRegion": {
+            region: {
+                str(horizon): {
+                    "intercept": 1.0,
+                    "coefficients": [float(index) for index in range(len(FEATURE_NAMES))],
+                }
+                for horizon in (1, 2, 3)
+            }
+            for region in REGION_STATION_IDS
+        },
+    }
+
+
 def build(
     tmp_path: Path,
     *,
@@ -163,6 +183,7 @@ def build(
     evaluation: list[dict[str, str]] | None = None,
     selection: dict[str, object] | None = None,
     generated_at: datetime | None = GENERATED,
+    features: dict[str, object] | None = None,
 ) -> dict[str, object]:
     pred_path = write_predictions(
         tmp_path / "prediksi_ispu_simulasi.csv",
@@ -174,7 +195,13 @@ def build(
         evaluation if evaluation is not None else evaluation_rows(),
     )
     sel_path = write_selection(tmp_path / "selection.json", selection or selection_payload())
-    return importer.build_snapshot(pred_path, eval_path, sel_path, generated_at=generated_at)
+    return importer.build_snapshot(
+        pred_path,
+        eval_path,
+        sel_path,
+        generated_at=generated_at,
+        features_json=features,
+    )
 
 
 def test_builds_snapshot_matching_seed_artifact(tmp_path: Path) -> None:
@@ -192,6 +219,53 @@ def test_builds_snapshot_matching_seed_artifact(tmp_path: Path) -> None:
     assert payload["source"].startswith("import:prediksi_ispu_simulasi.csv#")
     assert "winner=regression" in payload["source"]
     assert len(payload["stations"]) == 5
+
+
+def test_build_includes_periods_and_features(tmp_path: Path) -> None:
+    payload = build(tmp_path, features=feature_payload())
+
+    assert payload["periods"] == selection_payload()["periods"]
+    assert payload["features"] == {
+        "featureNames": FEATURE_NAMES,
+        "byRegion": feature_payload()["byRegion"],
+    }
+
+
+def test_build_without_features_still_includes_periods(tmp_path: Path) -> None:
+    payload = build(tmp_path)
+
+    assert payload["periods"] == selection_payload()["periods"]
+    assert "features" not in payload
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda block: block.update(configuration="ses"), "tidak cocok"),
+        (lambda block: block["featureNames"].pop(), "harus tepat"),
+        (lambda block: block["featureNames"].__setitem__(1, "lag_0"), "unik"),
+        (lambda block: block["byRegion"].pop("BSB"), "tepat"),
+        (lambda block: block["byRegion"]["BSB"].pop("3"), "horizon"),
+        (
+            lambda block: block["byRegion"]["BSB"]["3"].update(coefficients=[1.0]),
+            "harus berisi 11 angka",
+        ),
+        (
+            lambda block: block["byRegion"]["BSB"]["3"].update(intercept=float("nan")),
+            "hingga",
+        ),
+        (
+            lambda block: block["byRegion"]["BSB"]["3"]["coefficients"].__setitem__(0, "x"),
+            "harus angka",
+        ),
+    ],
+)
+def test_rejects_malformed_features(tmp_path: Path, mutate, message: str) -> None:
+    block = feature_payload()
+    mutate(block)
+
+    with pytest.raises(importer.SnapshotImportError, match=message):
+        build(tmp_path, features=block)
 
 
 def test_validation_metrics_fall_back_to_lock(tmp_path: Path) -> None:
@@ -321,6 +395,52 @@ def test_cli_writes_snapshot(tmp_path: Path, capsys: pytest.CaptureFixture[str])
     assert code == 0
     assert out_path.exists()
     assert "fingerprint" in capsys.readouterr().out
+
+
+def test_cli_accepts_features_file(tmp_path: Path) -> None:
+    out_path = tmp_path / "snapshot.json"
+    features_path = tmp_path / "koefisien_simulasi.json"
+    features_path.write_text(json.dumps(feature_payload()), encoding="utf-8")
+
+    code = importer.main(
+        [
+            "--predictions",
+            str(write_predictions(tmp_path / "prediksi_ispu_simulasi.csv", prediction_rows())),
+            "--evaluation",
+            str(write_evaluation(tmp_path / "evaluasi_simulasi.csv", evaluation_rows())),
+            "--selection",
+            str(write_selection(tmp_path / "selection.json", selection_payload())),
+            "--features",
+            str(features_path),
+            "--out",
+            str(out_path),
+            "--generated-at",
+            "2026-12-13T00:00:00+07:00",
+        ]
+    )
+
+    assert code == 0
+    snapshot = json.loads(out_path.read_text(encoding="utf-8"))
+    assert snapshot["features"]["featureNames"] == FEATURE_NAMES
+
+
+def test_cli_rejects_missing_features_file(tmp_path: Path) -> None:
+    code = importer.main(
+        [
+            "--predictions",
+            str(write_predictions(tmp_path / "prediksi_ispu_simulasi.csv", prediction_rows())),
+            "--evaluation",
+            str(write_evaluation(tmp_path / "evaluasi_simulasi.csv", evaluation_rows())),
+            "--selection",
+            str(write_selection(tmp_path / "selection.json", selection_payload())),
+            "--features",
+            str(tmp_path / "missing.json"),
+            "--out",
+            str(tmp_path / "snapshot.json"),
+        ]
+    )
+
+    assert code == 1
 
 
 def test_check_snapshot_exit_codes(tmp_path: Path) -> None:

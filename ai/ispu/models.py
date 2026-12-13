@@ -100,6 +100,11 @@ class _Checked:
         self.key = key
         self.model = model
 
+    @property
+    def coefficients(self):
+        """Expose raw OLS terms when the wrapped model provides them."""
+        return getattr(self.model, "coefficients", None)
+
     def predict(self):
         try:
             forecast = np.asarray(self.model.predict(), dtype=float)

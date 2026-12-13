@@ -9,6 +9,21 @@ from sklearn.linear_model import LinearRegression
 
 from ispu.models import Forecaster
 
+# Raw OLS terms in :func:`_design` column order, excluding the intercept.
+FEATURE_NAMES = (
+    "lag_0",
+    "lag_1",
+    "lag_2",
+    "same_weekday",
+    "rolling_7",
+    "weekday_1",
+    "weekday_2",
+    "weekday_3",
+    "weekday_4",
+    "weekday_5",
+    "weekday_6",
+)
+
 
 def _history(y: Series) -> np.ndarray:
     values = np.asarray(y, dtype=float)

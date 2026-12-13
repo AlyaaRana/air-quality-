@@ -17,6 +17,7 @@ so the CSV-import path and this refit path share one conversion.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import tempfile
@@ -30,7 +31,7 @@ import pandas as pd
 from ispu.backtest import backtest
 from ispu.data import read_daily
 from ispu.evaluation import can_publish, load_selection, score
-from ispu.report import export_forecast, forecast_latest
+from ispu.report import export_forecast, forecast_latest, latest_coefficients
 
 JAKARTA = ZoneInfo("Asia/Jakarta")
 AI_ROOT = Path(__file__).resolve().parents[1]
@@ -104,6 +105,23 @@ def _write_csv(frame: pd.DataFrame, path: Path) -> None:
         raise
 
 
+def _write_json(payload: dict, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, name = tempfile.mkstemp(prefix=f"{path.name}.", suffix=".tmp", dir=path.parent)
+    os.close(descriptor)
+    temp = Path(name)
+    try:
+        with temp.open("w", encoding="utf-8") as file:
+            json.dump(payload, file, ensure_ascii=False, indent=2, allow_nan=False)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temp, path)
+    except Exception:
+        temp.unlink(missing_ok=True)
+        raise
+
+
 def _print_summary(latest: pd.DataFrame, metrics: pd.DataFrame, winner: str) -> None:
     origin = pd.Timestamp(latest.tanggal_asal.iloc[0]).date()
     print(f"origin: {origin}")
@@ -142,18 +160,26 @@ def run(args: argparse.Namespace) -> None:
     export_forecast(latest, predictions_path)
     _write_csv(metrics, evaluation_path)
 
+    coefficients = latest_coefficients(data, selection)
+    coefficients_path = outputs / "koefisien_simulasi.json"
+    if coefficients is not None:
+        _write_json(coefficients, coefficients_path)
+
     build_snapshot, write_snapshot = _backend_importer()
     payload = build_snapshot(
         predictions_path,
         evaluation_path,
         Path(args.selection),
         generated_at=_generated_at(args.generated_at),
+        features_json=coefficients,
     )
     write_snapshot(payload, Path(args.out))
 
     _print_summary(latest, metrics, winner)
     print(f"predictions: {predictions_path}")
     print(f"evaluation:  {evaluation_path}")
+    if coefficients is not None:
+        print(f"coefficients: {coefficients_path}")
     print(f"snapshot:    {args.out}")
 
 

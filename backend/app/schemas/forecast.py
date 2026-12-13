@@ -28,7 +28,9 @@ class ForecastPoint(ApiModel):
 
 class ForecastResponse(ApiModel):
     city: str
+    city_id: str
     station: str
+    station_id: str
     horizon_hours: int
     generated_at: dt.datetime
     model: str
@@ -39,3 +41,12 @@ class ForecastResponse(ApiModel):
     stale: bool = False
     daily: list[DailyForecastPoint] = Field(default_factory=list)
     points: list[ForecastPoint]
+
+
+class CityForecastResponse(ApiModel):
+    city: str
+    city_id: str
+    horizon_hours: int
+    generated_at: dt.datetime
+    simulated: bool = True
+    stations: list[ForecastResponse]

@@ -1,14 +1,20 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from ..core.errors import InvalidRequestError, ModelUnavailableError
 from ..data import catalog, synthetic
-from ..data.model_store import SNAPSHOT_PATH, ModelSnapshot, ModelSnapshotError, get_snapshot
-from ..schemas.forecast import ForecastResponse
+from ..data.model_store import (
+    ModelSnapshot,
+    ModelSnapshotError,
+    get_snapshot,
+    resolve_snapshot_path,
+    snapshot_is_stale,
+)
+from ..schemas.forecast import CityForecastResponse, ForecastResponse
 from .cache import Cache
 from .model_forecast import build_model_forecast
 
@@ -17,14 +23,15 @@ logger = logging.getLogger(__name__)
 JAKARTA = ZoneInfo("Asia/Jakarta")
 SUPPORTED_HORIZONS = (24, 48, 72)
 MODEL_CITY_ID = "semarang"
-BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
 
-def _resolve_snapshot_path(snapshot_path: str | Path | None) -> Path:
-    if not snapshot_path:
-        return SNAPSHOT_PATH
-    path = Path(snapshot_path)
-    return path if path.is_absolute() else BACKEND_ROOT / path
+def _validate_horizon(horizon_hours: int) -> None:
+    if horizon_hours not in SUPPORTED_HORIZONS:
+        supported = ", ".join(str(horizon) for horizon in SUPPORTED_HORIZONS)
+        raise InvalidRequestError(
+            f"horizonHours harus salah satu dari {supported}.",
+            code="INVALID_HORIZON",
+        )
 
 
 class ForecastService:
@@ -37,7 +44,7 @@ class ForecastService:
         stale_grace_days: int = 0,
     ) -> None:
         self._cache = cache
-        self._snapshot_path = _resolve_snapshot_path(snapshot_path)
+        self._snapshot_path = resolve_snapshot_path(snapshot_path)
         self._strict = strict
         self._stale_grace_days = max(0, int(stale_grace_days))
 
@@ -49,12 +56,7 @@ class ForecastService:
         *,
         now: datetime | None = None,
     ) -> ForecastResponse:
-        if horizon_hours not in SUPPORTED_HORIZONS:
-            supported = ", ".join(str(horizon) for horizon in SUPPORTED_HORIZONS)
-            raise InvalidRequestError(
-                f"horizonHours harus salah satu dari {supported}.",
-                code="INVALID_HORIZON",
-            )
+        _validate_horizon(horizon_hours)
 
         city = catalog.get_city(city_query)
         station = catalog.get_station(city, station_query)
@@ -80,7 +82,7 @@ class ForecastService:
                 station,
                 horizon_hours,
                 now=moment,
-                stale=self._is_stale(snapshot, moment),
+                stale=snapshot_is_stale(snapshot, moment, self._stale_grace_days),
             )
         else:
             cache_key = f"forecast:synthetic:{city.id}:{station.id}:{horizon_hours}:{anchor.isoformat()}"
@@ -92,6 +94,28 @@ class ForecastService:
 
         self._cache.set(cache_key, response)
         return response
+
+    def get_city_forecast(
+        self,
+        city_query: str,
+        horizon_hours: int,
+        *,
+        now: datetime | None = None,
+    ) -> CityForecastResponse:
+        _validate_horizon(horizon_hours)
+        city = catalog.get_city(city_query)
+        moment = (now or datetime.now(JAKARTA)).astimezone(JAKARTA).replace(microsecond=0)
+        stations = [
+            self.get_forecast(city.id, station.id, horizon_hours, now=moment) for station in city.stations
+        ]
+        return CityForecastResponse(
+            city=city.name,
+            city_id=city.id,
+            horizon_hours=horizon_hours,
+            generated_at=moment,
+            simulated=all(station.simulated for station in stations),
+            stations=stations,
+        )
 
     def _snapshot_for(self, city: catalog.City, station: catalog.Station) -> ModelSnapshot | None:
         if city.id != MODEL_CITY_ID:
@@ -107,12 +131,3 @@ class ForecastService:
                 raise ModelUnavailableError() from None
             return None
         return snapshot if snapshot.has_station(station.id) else None
-
-    def _is_stale(self, snapshot: ModelSnapshot, now: datetime) -> bool:
-        last_target = max(
-            prediction.target_date
-            for station_model in snapshot.stations.values()
-            for prediction in station_model.predictions
-        )
-        today = now.astimezone(JAKARTA).date()
-        return today > last_target + timedelta(days=self._stale_grace_days)

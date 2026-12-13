@@ -3,14 +3,18 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 from app.data.model_store import display_value, load_snapshot
 from fixtures import final_test_rows, make_grid, minimal_selection, write_workbook
+from scripts import import_model_snapshot as importer
 
 from ispu import refit
+from ispu.data import REGIONS
 from ispu.evaluation import can_publish
-from ispu.report import export_forecast, forecast_latest
+from ispu.regression import FEATURE_NAMES
+from ispu.report import export_forecast, forecast_latest, latest_coefficients
 
 GENERATED = "2026-12-13T00:00:00+07:00"
 
@@ -189,3 +193,61 @@ def test_strict_versions_rejects_mismatch(tmp_path: Path) -> None:
     )
 
     assert code == 1
+
+
+def test_latest_coefficients_exports_regression_terms() -> None:
+    data = make_grid()
+    coefficients = latest_coefficients(data, minimal_selection(data))
+
+    assert coefficients is not None
+    assert coefficients["configuration"] == "regression"
+    assert coefficients["featureNames"] == list(FEATURE_NAMES)
+    assert set(coefficients["byRegion"]) == set(REGIONS)
+    selected = coefficients["byRegion"]["Simpang Lima"]
+    for horizon in ("1", "2", "3"):
+        entry = selected[horizon]
+        assert len(entry["coefficients"]) == len(FEATURE_NAMES)
+        values = [entry["intercept"], *entry["coefficients"]]
+        assert all(isinstance(value, float) for value in values)
+        assert np.isfinite(values).all()
+
+
+def test_latest_coefficients_is_deterministic() -> None:
+    data = make_grid()
+    selection = minimal_selection(data)
+
+    assert latest_coefficients(data, selection) == latest_coefficients(data, selection)
+
+
+def test_latest_coefficients_returns_none_for_other_winners() -> None:
+    data = make_grid()
+    selection = minimal_selection(data)
+    selection["winner"] = "naive"
+
+    assert latest_coefficients(data, selection) is None
+
+
+def test_refit_writes_coefficients_and_snapshot_blocks(tmp_path: Path) -> None:
+    code, out, outputs = run(tmp_path)
+
+    assert code == 0
+    payload = json.loads((outputs / "koefisien_simulasi.json").read_text(encoding="utf-8"))
+    assert payload["featureNames"] == list(FEATURE_NAMES)
+
+    snapshot = load_snapshot(out)
+    assert snapshot.periods is not None
+    assert set(snapshot.periods) == {"train", "validation", "test"}
+    assert snapshot.features is not None
+    assert snapshot.features.feature_names == FEATURE_NAMES
+    assert set(snapshot.features.by_region) == set(REGIONS)
+
+
+def test_refit_dry_run_skips_coefficients(tmp_path: Path) -> None:
+    code, _out, outputs = run(tmp_path, "--dry-run")
+
+    assert code == 0
+    assert not (outputs / "koefisien_simulasi.json").exists()
+
+
+def test_importer_feature_names_match_package() -> None:
+    assert importer.REGRESSION_FEATURE_NAMES == FEATURE_NAMES

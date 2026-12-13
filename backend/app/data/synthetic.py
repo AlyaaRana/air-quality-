@@ -81,7 +81,9 @@ def build_forecast(
 
     return ForecastResponse(
         city=city.name,
+        city_id=city.id,
         station=station.name,
+        station_id=station.id,
         horizon_hours=horizon_hours,
         generated_at=now,
         model=MODEL_NAME,

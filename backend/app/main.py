@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import __version__
-from .api import routes_catalog, routes_forecast, routes_health, routes_root
+from .api import routes_catalog, routes_forecast, routes_health, routes_model, routes_root
 from .core.config import get_settings
 from .core.errors import register_exception_handlers
 
@@ -32,6 +32,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_root.router)
     app.include_router(routes_health.router)
     app.include_router(routes_forecast.router)
+    app.include_router(routes_model.router)
     app.include_router(routes_catalog.router)
 
     return app

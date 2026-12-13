@@ -16,8 +16,11 @@ from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 SNAPSHOT_PATH = Path(__file__).with_name("model_snapshot") / "snapshot.json"
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+JAKARTA = ZoneInfo("Asia/Jakarta")
 
 REGION_STATION_IDS: dict[str, str] = {
     "Simpang Lima": "simpang-lima",
@@ -28,6 +31,7 @@ REGION_STATION_IDS: dict[str, str] = {
 }
 
 HORIZONS = (1, 2, 3)
+PERIOD_KEYS = ("train", "validation", "test")
 EXPECTED_CONFIGURATION = "regression"
 
 
@@ -66,6 +70,24 @@ class SnapshotMetrics:
 
 
 @dataclass(frozen=True)
+class PeriodRange:
+    start: date
+    end: date
+
+
+@dataclass(frozen=True)
+class FeatureRow:
+    intercept: float
+    coefficients: tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class FeatureTable:
+    feature_names: tuple[str, ...]
+    by_region: dict[str, dict[int, FeatureRow]]
+
+
+@dataclass(frozen=True)
 class ModelSnapshot:
     model: str
     configuration: str
@@ -78,6 +100,8 @@ class ModelSnapshot:
     stations: dict[str, StationModel]
     path: Path
     fingerprint: str
+    periods: dict[str, PeriodRange] | None = None
+    features: FeatureTable | None = None
 
     def has_station(self, station_id: str) -> bool:
         return station_id in self.stations
@@ -155,6 +179,77 @@ def _timestamp(value: Any, field: str) -> datetime:
         raise ModelSnapshotError(f"{field} bukan ISO 8601: {value!r}") from exc
     _require(parsed.tzinfo is not None, f"{field} harus memiliki zona waktu")
     return parsed
+
+
+def _string_list(value: Any, field: str) -> tuple[str, ...]:
+    _require(isinstance(value, list) and bool(value), f"{field} harus daftar tidak kosong")
+    names = tuple(_string(item, f"{field}[{index}]") for index, item in enumerate(value))
+    _require(len(set(names)) == len(names), f"{field} tidak boleh duplikat")
+    return names
+
+
+def _periods(payload: Any) -> dict[str, PeriodRange] | None:
+    if payload is None:
+        return None
+    _require(isinstance(payload, dict), "periods harus objek")
+    unknown = set(payload) - set(PERIOD_KEYS)
+    _require(not unknown, f"periods memiliki kunci tidak dikenal: {sorted(unknown)}")
+    periods: dict[str, PeriodRange] = {}
+    for name, value in payload.items():
+        field = f"periods.{name}"
+        _require(isinstance(value, dict), f"{field} harus objek")
+        start = _calendar_date(value.get("start"), f"{field}.start")
+        end = _calendar_date(value.get("end"), f"{field}.end")
+        _require(start <= end, f"{field}.start tidak boleh setelah {field}.end")
+        periods[name] = PeriodRange(start=start, end=end)
+    return periods
+
+
+def _features(payload: Any, configuration: str) -> FeatureTable | None:
+    if payload is None:
+        return None
+    _require(isinstance(payload, dict), "features harus objek")
+    recorded = payload.get("configuration")
+    if recorded is not None:
+        _require(
+            recorded == configuration,
+            f"features.configuration harus {configuration!r}, bukan {recorded!r}",
+        )
+    names = _string_list(payload.get("featureNames"), "features.featureNames")
+    regions = payload.get("byRegion")
+    _require(isinstance(regions, dict), "features.byRegion harus objek")
+    _require(
+        set(regions) == set(REGION_STATION_IDS),
+        f"features.byRegion harus berisi tepat {sorted(REGION_STATION_IDS)}",
+    )
+    by_region: dict[str, dict[int, FeatureRow]] = {}
+    for region in REGION_STATION_IDS:
+        entries = regions[region]
+        field = f"features.byRegion.{region}"
+        _require(isinstance(entries, dict), f"{field} harus objek")
+        _require(
+            set(entries) == {str(horizon) for horizon in HORIZONS},
+            f"{field} harus berisi horizon {[str(h) for h in HORIZONS]}",
+        )
+        by_region[region] = {}
+        for horizon in HORIZONS:
+            entry_field = f"{field}.{horizon}"
+            entry = entries[str(horizon)]
+            _require(isinstance(entry, dict), f"{entry_field} harus objek")
+            intercept = _number(entry.get("intercept"), f"{entry_field}.intercept")
+            values = entry.get("coefficients")
+            _require(
+                isinstance(values, list) and len(values) == len(names),
+                f"{entry_field}.coefficients harus berisi {len(names)} angka",
+            )
+            coefficients = tuple(
+                _number(value, f"{entry_field}.coefficients[{index}]") for index, value in enumerate(values)
+            )
+            by_region[region][horizon] = FeatureRow(
+                intercept=intercept,
+                coefficients=coefficients,
+            )
+    return FeatureTable(feature_names=names, by_region=by_region)
 
 
 def _metrics(payload: Any) -> SnapshotMetrics:
@@ -306,6 +401,8 @@ def load_snapshot(path: Path | str = SNAPSHOT_PATH) -> ModelSnapshot:
     source = _string(payload.get("source"), "source")
     metrics = _metrics(payload.get("metrics"))
     stations = _stations(payload.get("stations"), origin_date)
+    periods = _periods(payload.get("periods"))
+    features = _features(payload.get("features"), configuration)
 
     return ModelSnapshot(
         model=model,
@@ -319,6 +416,8 @@ def load_snapshot(path: Path | str = SNAPSHOT_PATH) -> ModelSnapshot:
         stations=stations,
         path=snapshot_path,
         fingerprint=hashlib.sha256(raw_text.encode("utf-8")).hexdigest()[:12],
+        periods=periods,
+        features=features,
     )
 
 
@@ -335,3 +434,24 @@ def get_snapshot(path: Path | str = SNAPSHOT_PATH) -> ModelSnapshot:
     except FileNotFoundError as exc:
         raise ModelSnapshotError(f"Snapshot model tidak ditemukan: {snapshot_path}") from exc
     return _load_cached(str(snapshot_path.resolve()), stat.st_mtime_ns, stat.st_size)
+
+
+def resolve_snapshot_path(value: str | Path | None) -> Path:
+    """Resolve a configured snapshot path relative to the backend root."""
+    if not value:
+        return SNAPSHOT_PATH
+    path = Path(value)
+    return path if path.is_absolute() else BACKEND_ROOT / path
+
+
+def snapshot_last_target(snapshot: ModelSnapshot) -> date:
+    return max(
+        prediction.target_date
+        for station_model in snapshot.stations.values()
+        for prediction in station_model.predictions
+    )
+
+
+def snapshot_is_stale(snapshot: ModelSnapshot, now: datetime, grace_days: int = 0) -> bool:
+    today = now.astimezone(JAKARTA).date()
+    return today > snapshot_last_target(snapshot) + timedelta(days=max(0, int(grace_days)))

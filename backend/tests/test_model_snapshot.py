@@ -7,11 +7,43 @@ import pytest
 
 from app.data import model_store
 from app.data.model_store import (
+    REGION_STATION_IDS,
     SNAPSHOT_PATH,
     ModelSnapshotError,
     display_value,
     load_snapshot,
 )
+
+FEATURE_NAMES = [
+    "lag_0",
+    "lag_1",
+    "lag_2",
+    "same_weekday",
+    "rolling_7",
+    "weekday_1",
+    "weekday_2",
+    "weekday_3",
+    "weekday_4",
+    "weekday_5",
+    "weekday_6",
+]
+
+
+def _feature_block() -> dict:
+    return {
+        "configuration": "regression",
+        "featureNames": list(FEATURE_NAMES),
+        "byRegion": {
+            region: {
+                str(horizon): {
+                    "intercept": 1.5,
+                    "coefficients": [float(index) for index in range(len(FEATURE_NAMES))],
+                }
+                for horizon in (1, 2, 3)
+            }
+            for region in REGION_STATION_IDS
+        },
+    }
 
 
 @pytest.fixture()
@@ -50,6 +82,79 @@ def test_loads_committed_snapshot():
         14.59406,
         15.393011,
     )
+
+
+def test_seed_snapshot_has_no_optional_blocks():
+    snapshot = load_snapshot()
+
+    assert snapshot.periods is None
+    assert snapshot.features is None
+
+
+def test_loads_optional_periods_and_features(tmp_path, payload):
+    payload["periods"] = {
+        "train": {"start": "2023-01-01", "end": "2024-12-31"},
+        "validation": {"start": "2025-01-01", "end": "2025-12-31"},
+        "test": {"start": "2026-01-01", "end": "2026-12-10"},
+    }
+    payload["features"] = _feature_block()
+
+    snapshot = load_snapshot(_write(tmp_path, payload))
+
+    assert snapshot.periods is not None
+    assert snapshot.periods["train"].start.isoformat() == "2023-01-01"
+    assert snapshot.periods["test"].end.isoformat() == "2026-12-10"
+    assert snapshot.features is not None
+    assert snapshot.features.feature_names == tuple(FEATURE_NAMES)
+    row = snapshot.features.by_region["Simpang Lima"][2]
+    assert row.intercept == 1.5
+    assert row.coefficients == tuple(float(index) for index in range(len(FEATURE_NAMES)))
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda block: block["featureNames"].append("lag_0"), "duplikat"),
+        (lambda block: block["byRegion"].pop("BSB"), "tepat"),
+        (lambda block: block["byRegion"]["BSB"].pop("3"), "horizon"),
+        (lambda block: block["byRegion"]["BSB"]["3"].update(coefficients=[1.0]), "harus berisi 11"),
+        (lambda block: block["byRegion"]["BSB"]["3"].update(intercept=float("nan")), "hingga"),
+        (lambda block: block["byRegion"]["BSB"]["3"].update(coefficients=["x"] * 11), "harus angka"),
+        (lambda block: block.update(configuration="arima_101"), "configuration"),
+    ],
+)
+def test_rejects_malformed_features(tmp_path, payload, mutate, message):
+    block = _feature_block()
+    mutate(block)
+    payload["features"] = block
+
+    with pytest.raises(ModelSnapshotError, match=message):
+        load_snapshot(_write(tmp_path, payload))
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (
+            lambda periods: periods.update({"extra": {"start": "2026-01-01", "end": "2026-01-02"}}),
+            "tidak dikenal",
+        ),
+        (lambda periods: periods["train"].update(start="2025-01-01"), "tidak boleh setelah"),
+        (lambda periods: periods["train"].update(start="01-01-2023"), "YYYY-MM-DD"),
+        (lambda periods: periods["train"].update(end=None), "YYYY-MM-DD"),
+    ],
+)
+def test_rejects_malformed_periods(tmp_path, payload, mutate, message):
+    periods = {
+        "train": {"start": "2023-01-01", "end": "2024-12-31"},
+        "validation": {"start": "2025-01-01", "end": "2025-12-31"},
+        "test": {"start": "2026-01-01", "end": "2026-12-10"},
+    }
+    mutate(periods)
+    payload["periods"] = periods
+
+    with pytest.raises(ModelSnapshotError, match=message):
+        load_snapshot(_write(tmp_path, payload))
 
 
 def test_daily_for_filters_horizons():

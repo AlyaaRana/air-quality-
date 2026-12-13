@@ -16,6 +16,21 @@ def test_features_shape_and_values() -> None:
         assert np.isfinite(vector).all()
 
 
+def test_feature_names_match_design_width() -> None:
+    vector = regression.features(make_grid()["Simpang Lima"], 1)
+
+    assert len(regression.FEATURE_NAMES) == vector.shape[0]
+    assert len(set(regression.FEATURE_NAMES)) == len(regression.FEATURE_NAMES)
+
+
+def test_coefficients_shape_matches_features() -> None:
+    model = regression.fit_direct(make_grid()["Simpang Lima"])
+
+    assert len(model.coefficients) == 3
+    for row in model.coefficients:
+        assert row.shape == (len(regression.FEATURE_NAMES) + 1,)
+
+
 def test_fit_direct_is_deterministic() -> None:
     series = make_grid()["Tembalang"]
     first = regression.fit_direct(series)
