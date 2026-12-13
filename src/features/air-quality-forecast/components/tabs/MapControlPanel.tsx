@@ -3,8 +3,9 @@ import { Icon } from '../Icon';
 import { IsometricCityMap } from '../IsometricCityMap';
 import * as mockForecastData from '../../data/mockForecastData';
 import type { ForecastDashboard } from '../../hooks/useForecastDashboard';
+import { wibDateKey, wibHour } from '../../utils/time';
 
-const { TIPS, PERIOD_HOURS, clamp, hod, periodName } = mockForecastData;
+const { TIPS, PERIOD_HOURS, clamp, periodName } = mockForecastData;
 
 type Props = { dashboard: ForecastDashboard };
 
@@ -12,8 +13,29 @@ export function MapControlPanel({ dashboard }: Props) {
   const {
     stations, stationIdx, setStationIdx, stationAqis, showZones, setShowZones, zoom, setZoom,
     currentCalc, activeAqi, tipIdx, isPlaying, setIsPlaying, setSim, triggerToast, simActive,
-    selectedT, setSelectedT, TMAX, TMIN, sim, toggleSimParam, originalAqiAtSelected,
+    selectedLead, setSelectedLead, points, selectedTimestamp, sim, toggleSimParam, originalAqiAtSelected,
   } = dashboard;
+
+  const lastLead = Math.max(0, points.length - 1);
+  const selectedHour = selectedTimestamp ? wibHour(selectedTimestamp) : 0;
+  const selectedDateKey = selectedTimestamp ? wibDateKey(selectedTimestamp) : null;
+
+  const jumpLeads: Array<{ label: string; lead: number }> = [
+    { label: 'Sekarang', lead: 0 },
+    { label: '+24 j', lead: 24 },
+    { label: '+48 j', lead: 48 },
+    { label: '+72 j', lead: lastLead },
+  ];
+
+  const nearestLeadForPeriod = (targetHour: number) => {
+    const sameDay = points
+      .map((point, index) => ({ point, index }))
+      .filter(({ point }) => !selectedDateKey || wibDateKey(point.timestamp) === selectedDateKey);
+    const exact = sameDay.find(({ point }) => wibHour(point.timestamp) === targetHour);
+    if (exact) return exact.index;
+    const anyDay = points.findIndex((point) => wibHour(point.timestamp) === targetHour);
+    return anyDay >= 0 ? anyDay : selectedLead;
+  };
 
   return (
     <div className="flex flex-col gap-3">
@@ -90,7 +112,7 @@ export function MapControlPanel({ dashboard }: Props) {
                 Coba-coba Cuaca &amp; Waktu
               </h3>
               <p className="text-xs text-[#9AA7AE]">
-                Gimana kalau hujan deras? Atau macet parah? Cek di sini.
+                Simulasi lokal — gimana kalau hujan deras? Atau macet parah? Cek di sini.
               </p>
             </div>
           </div>
@@ -121,25 +143,18 @@ export function MapControlPanel({ dashboard }: Props) {
 
         {/* Segmented Controls Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {/* Pilih hari prakiraan */}
+          {/* Lompat waktu prakiraan (lead) */}
           <div>
-            <div className="font-display text-xs font-bold text-[#9AA7AE] mb-1">Pilih hari prakiraan</div>
+            <div className="font-display text-xs font-bold text-[#9AA7AE] mb-1">Pilih waktu prakiraan</div>
             <div className="flex gap-0.5 bg-[#12181C] border border-[#2C3841] rounded-full p-0.5">
-              {[
-                { label: 'Hari Ini', val: 0 },
-                { label: 'Besok', val: 1 },
-                { label: 'Lusa', val: 2 },
-                { label: '+72 Jam', val: 3 },
-              ].map((opt) => {
-                const dsel = selectedT === TMAX ? 3 : clamp(Math.floor(selectedT / 24), 0, 2);
-                const active = opt.val === dsel && Math.floor(selectedT / 24) >= 0;
+              {jumpLeads.map((opt) => {
+                const target = clamp(opt.lead, 0, lastLead);
+                const active = selectedLead === target;
                 return (
                   <button
                     key={opt.label}
                     type="button"
-                    onClick={() =>
-                      setSelectedT(opt.val === 3 ? TMAX : clamp(opt.val * 24 + hod(selectedT), TMIN, TMAX))
-                    }
+                    onClick={() => setSelectedLead(target)}
                     className={`flex-1 rounded-full py-1.5 px-1.5 text-xs font-bold cursor-pointer transition-all ${
                       active ? 'active-cream-pill' : 'text-[#9AA7AE] hover:text-[#EEEBE3]'
                     }`}
@@ -156,15 +171,12 @@ export function MapControlPanel({ dashboard }: Props) {
             <div className="font-display text-xs font-bold text-[#9AA7AE] mb-1">Waktu aktivitas</div>
             <div className="flex gap-0.5 bg-[#12181C] border border-[#2C3841] rounded-full p-0.5">
               {Object.keys(PERIOD_HOURS).map((pName) => {
-                const active = periodName(hod(selectedT)) === pName;
+                const active = periodName(selectedHour) === pName;
                 return (
                   <button
                     key={pName}
                     type="button"
-                    onClick={() => {
-                      const dayBase = Math.floor(selectedT / 24) * 24;
-                      setSelectedT(clamp(dayBase + PERIOD_HOURS[pName], TMIN, TMAX));
-                    }}
+                    onClick={() => setSelectedLead(nearestLeadForPeriod(PERIOD_HOURS[pName]))}
                     className={`flex-1 rounded-full py-1.5 px-1.5 text-xs font-bold cursor-pointer transition-all ${
                       active ? 'active-cream-pill' : 'text-[#9AA7AE] hover:text-[#EEEBE3]'
                     }`}
@@ -262,7 +274,7 @@ export function MapControlPanel({ dashboard }: Props) {
         <p className="mt-3 bg-[#12181C] border border-dashed border-[#2C3841] rounded-[16px] px-3.5 py-2.5 text-[13px]">
           {simActive ? (
             <>
-              Kalau begitu, AQI jadi <b>{activeAqi}</b> (asli <b>{originalAqiAtSelected}</b>):{' '}
+              Simulasi lokal: AQI jadi <b>{activeAqi}</b> (asli API <b>{originalAqiAtSelected}</b>):{' '}
               {activeAqi === originalAqiAtSelected
                 ? 'nggak ada bedanya'
                 : `${Math.abs(activeAqi - originalAqiAtSelected)} poin ${

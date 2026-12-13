@@ -22,6 +22,10 @@ pada 2026-12-13.
    presisi penuh hanya tersedia dengan menjalankan ulang notebook.
 4. File ini adalah artefak provenance. Backend memakai snapshot ternormalisasi di
    `backend/app/data/model_snapshot/snapshot.json`.
+5. `koefisien_simulasi.json` (dihasilkan refit, belum ada untuk seed ini) berisi
+   koefisien OLS mentah per daerah/horizon. File ini dilacak git sebagai artefak
+   provenance seperti CSV; importer menyematkannya sebagai blok `features`
+   snapshot lewat `--features`.
 
 ## Mengganti dengan ekspor nyata
 

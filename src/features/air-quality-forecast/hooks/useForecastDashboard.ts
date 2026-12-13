@@ -5,63 +5,62 @@ import type {
   AirQualityMetric,
   CityName,
   DashboardTab,
+  ForecastResponse,
   SimulationOverrides,
 } from '../data/forecastTypes';
+import { useCityForecasts } from './useCityForecasts';
+import { formatWibDate, wibClock, wibDateKey, wibHour } from '../utils/time';
 
 /*
- * BACKEND INTEGRATION POINT
- * Saat ini semua nilai turunan dashboard berasal dari mockForecastData.ts.
- * Tambahkan pemanggilan createForecastApi() di file ini, lalu pindahkan nilai
- * dari ForecastResponse ke activeAqi, stationAqis, metricsGrid, alertStatus, dan
- * grafik forecast. Pertahankan fallback simulasi hanya untuk development/demo.
- *
- * VITE_FORECAST_API_URL dapat dipakai sebagai base URL backend.
- * Lihat services/forecastApi.ts untuk request/response shape.
+ * API-first dashboard state.
+ * AQI, points, daily, alerts and station ranking come from the backend bulk
+ * forecast. Weather/pollutants/what-if stay local (mockForecastData) and are
+ * labelled "Simulasi lokal" in the UI. There is no silent mock AQI fallback:
+ * when the active city fails to load the page shows loading/error+retry.
  */
 
+const DASHBOARD_HORIZON_HOURS = 72;
+
 const {
-  CITIES, PALETTES, PROFILES, PERIOD_HOURS, TIPS, clamp, pad2, levelIndex, levelColor,
-  levelLabel, hod, periodName, dayRelativeLabel, computeWeather, computeFactors,
-  computeStationAqi, computeConfidence, computePollutants, explainFactor,
+  CITIES, CITY_NAMES, PALETTES, PROFILES, TIPS, clamp, levelIndex, levelColor,
+  levelLabel, computeFactors, computeStationAqi, computePollutants,
 } = mockForecastData;
 
+function findStationResponse(
+  cityForecast: { stations: ForecastResponse[] } | null | undefined,
+  stationName: string,
+  index: number
+): ForecastResponse | null {
+  if (!cityForecast) return null;
+  const byName = cityForecast.stations.find(
+    (station) => station.station.toLowerCase() === stationName.toLowerCase()
+  );
+  return byName ?? cityForecast.stations[index] ?? null;
+}
+
 export function useForecastDashboard() {
-
-  // Base hourly anchor fixed at component mount
-  const { T0, H0, TMIN, TMAX } = useMemo(() => {
-    const baseDate = new Date();
-    baseDate.setMinutes(0, 0, 0);
-    const h0 = baseDate.getHours();
-    return {
-      T0: baseDate,
-      H0: h0,
-      TMIN: h0 - 24,
-      TMAX: h0 + 72,
-    };
-  }, []);
-
-  // Core interactive dashboard states
   const [activeTab, setActiveTab] = useState<DashboardTab>('peta');
   const [city, setCity] = useState<CityName>('Semarang');
-  const [stationIdx, setStationIdx] = useState(3); // Default: Simpang Lima
-  const [selectedT, setSelectedT] = useState(H0);
+  const [stationIdx, setStationIdx] = useState(0); // Default: Simpang Lima (backend order)
+  const [selectedLeadState, setSelectedLeadState] = useState(0);
   const [profileIdx, setProfileIdx] = useState(0);
   const [sim, setSim] = useState<SimulationOverrides>({});
   const [showZones, setShowZones] = useState(true);
   const [zoom, setZoom] = useState(1);
 
-  // Alert bell & popover states
   const [alertOpen, setAlertOpen] = useState(false);
   const [alertThreshold, setAlertThreshold] = useState(100);
   const [alertEnabled, setAlertEnabled] = useState(false);
   const bellRef = useRef<HTMLDivElement>(null);
 
-  // Playback, tips & toast states
   const [isPlaying, setIsPlaying] = useState(false);
   const [tipIdx, setTipIdx] = useState(0);
   const [toastMsg, setToastMsg] = useState('');
   const [openFactor, setOpenFactor] = useState<string | null>(null);
-  const [clockStr, setClockStr] = useState(() => new Date().toTimeString().slice(0, 8));
+  const [clockStr, setClockStr] = useState(() => wibClock());
+
+  const { byCity, active: activeCityForecast, failures, status, error, retry } =
+    useCityForecasts(city, DASHBOARD_HORIZON_HOURS);
 
   const triggerToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -73,19 +72,16 @@ export function useForecastDashboard() {
     return () => clearTimeout(timer);
   }, [toastMsg]);
 
-  // Live ticking WIB clock
   useEffect(() => {
-    const id = setInterval(() => setClockStr(new Date().toTimeString().slice(0, 8)), 1000);
+    const id = setInterval(() => setClockStr(wibClock()), 1000);
     return () => clearInterval(id);
   }, []);
 
-  // Rotating "Tahu nggak?" educational tips
   useEffect(() => {
     const id = setInterval(() => setTipIdx((prev) => (prev + 1) % TIPS.length), 9000);
     return () => clearInterval(id);
   }, []);
 
-  // Close alert popover on outside click
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
       if (bellRef.current && e.target instanceof Node && !bellRef.current.contains(e.target)) {
@@ -96,79 +92,143 @@ export function useForecastDashboard() {
     return () => document.removeEventListener('click', onDocClick);
   }, []);
 
-  // 24-hour "Putar sehari" simulation playback
-  useEffect(() => {
-    if (!isPlaying) return;
-    const targetDay = clamp(Math.floor(selectedT / 24), 0, 2);
-    let hourStep = 0;
-    setSelectedT(targetDay * 24);
-    const interval = setInterval(() => {
-      hourStep += 1;
-      if (hourStep > 23) {
-        setIsPlaying(false);
-        return;
-      }
-      setSelectedT(targetDay * 24 + hourStep);
-    }, 450);
-    return () => clearInterval(interval);
-  }, [isPlaying]);
-
-  // Derived city & station data
   const cityData = CITIES[city];
   const stations = cityData.stations;
   const activeStation = stations[stationIdx] || stations[0];
   const cityBase = cityData.base;
 
-  const currentCalc = useMemo(() => computeFactors(selectedT, sim, cityBase), [selectedT, sim, cityBase]);
-  const stationAqis = useMemo(
-    () => stations.map((st) => computeStationAqi(st, selectedT, sim, cityBase)),
-    [stations, selectedT, sim, cityBase]
+  const stationForecasts = useMemo(
+    () =>
+      stations.map((station, index) =>
+        findStationResponse(activeCityForecast, station.name, index)
+      ),
+    [activeCityForecast, stations]
   );
 
-  const activeAqi = stationAqis[stationIdx] ?? currentCalc.aqi;
-  const nowStationAqi = useMemo(
-    () => computeStationAqi(activeStation, H0, sim, cityBase),
-    [activeStation, H0, sim, cityBase]
+  const activeForecast = stationForecasts[stationIdx] ?? null;
+  const points = useMemo(() => activeForecast?.points ?? [], [activeForecast]);
+  const daily = useMemo(() => activeForecast?.daily ?? [], [activeForecast]);
+
+  const maxLead = Math.max(0, points.length - 1);
+  const selectedLead = clamp(selectedLeadState, 0, maxLead);
+  const setSelectedLead = useCallback(
+    (lead: number) => setSelectedLeadState(clamp(Math.round(lead), 0, maxLead)),
+    [maxLead]
   );
+
+  const selectedPoint = points[selectedLead] ?? null;
+  const selectedTimestamp = selectedPoint?.timestamp ?? null;
+
+  // Local what-if delta per lead. clockIndex feeds the local weather engine
+  // with the WIB hour of the first API point plus the lead.
+  const firstPointHour = points[0] ? wibHour(points[0].timestamp) : 0;
+  const clockIndexForLead = useCallback(
+    (lead: number) => firstPointHour + lead,
+    [firstPointHour]
+  );
+
+  const simDeltas = useMemo(() => {
+    if (Object.keys(sim).length === 0) return points.map(() => 0);
+    return points.map((_point, lead) => {
+      const clock = firstPointHour + lead;
+      return (
+        computeStationAqi(activeStation, clock, sim, cityBase) -
+        computeStationAqi(activeStation, clock, {}, cityBase)
+      );
+    });
+  }, [points, sim, activeStation, cityBase, firstPointHour]);
+
+  const simActive = Object.keys(sim).length > 0;
+  const baselineAqi = selectedPoint?.aqi ?? 0;
+  const simDelta = simDeltas[selectedLead] ?? 0;
+  const activeAqi = simActive ? clamp(Math.round(baselineAqi + simDelta), 0, 500) : baselineAqi;
+  const originalAqiAtSelected = baselineAqi;
+  const nowStationAqi = points[0]?.aqi ?? 0;
+
+  // "Putar sehari" playback: animate the 24-lead block containing the selection.
+  useEffect(() => {
+    if (!isPlaying) return;
+    if (points.length === 0) {
+      setIsPlaying(false);
+      return;
+    }
+    const blockStart = Math.min(Math.floor(selectedLead / 24) * 24, maxLead);
+    let hourStep = 0;
+    setSelectedLeadState(blockStart);
+    const interval = setInterval(() => {
+      hourStep += 1;
+      if (hourStep > 23 || blockStart + hourStep > maxLead) {
+        setIsPlaying(false);
+        return;
+      }
+      setSelectedLeadState(blockStart + hourStep);
+    }, 450);
+    return () => clearInterval(interval);
+    // Playback anchors to the selection at play time only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPlaying, points.length]);
+
+  const currentCalc = useMemo(
+    () => computeFactors(clockIndexForLead(selectedLead), sim, cityBase),
+    [clockIndexForLead, selectedLead, sim, cityBase]
+  );
+
+  const stationAqis = useMemo(
+    () =>
+      stations.map((_station, index) => {
+        if (index === stationIdx && simActive) return activeAqi;
+        const forecast = stationForecasts[index];
+        const point = forecast?.points[Math.min(selectedLead, Math.max(0, forecast.points.length - 1))];
+        return point?.aqi ?? 0;
+      }),
+    [stations, stationForecasts, selectedLead, stationIdx, simActive, activeAqi]
+  );
+
+  const cityRepresentatives = useMemo(() => {
+    const representatives: Record<CityName, number | null> = {
+      Semarang: null,
+      Jakarta: null,
+      Bandung: null,
+      Surabaya: null,
+      Yogyakarta: null,
+    };
+    for (const cityName of CITY_NAMES) {
+      const response = byCity[cityName];
+      if (!response || response.stations.length === 0) continue;
+      const values = response.stations
+        .map((station) => station.points[Math.min(selectedLead, Math.max(0, station.points.length - 1))]?.aqi)
+        .filter((value): value is number => typeof value === 'number');
+      if (values.length > 0) {
+        representatives[cityName] = Math.round(values.reduce((a, b) => a + b, 0) / values.length);
+      }
+    }
+    return representatives;
+  }, [byCity, selectedLead]);
 
   const activeColor = levelColor(activeAqi);
   const activeLevel = levelLabel(activeAqi);
   const activePalette = PALETTES[levelIndex(activeAqi)];
   const effectiveAqi = activeAqi + PROFILES[profileIdx].offset;
 
-  // Date & greeting helpers
-  const dateForT = useCallback((t: number) => new Date(T0.getTime() + (t - H0) * 3600000), [T0, H0]);
-  const dayName = useCallback(
-    (t: number) => dateForT(t).toLocaleDateString('id-ID', { weekday: 'long' }),
-    [dateForT]
-  );
-
   const greetingText = useMemo(() => {
-    const h = new Date().getHours();
+    const h = wibHour(new Date().toISOString());
     const prefix = h < 11 ? 'Selamat pagi' : h < 15 ? 'Selamat siang' : h < 18 ? 'Selamat sore' : 'Selamat malam';
     return `${prefix}! Yuk cek udara hari ini`;
   }, []);
 
-  // Best outdoor hour today
-  const bestOutdoorHour = useMemo(() => {
-    const dayStart = Math.floor(selectedT / 24) * 24;
-    let bestT = null;
-    let bestVal = Infinity;
-    for (let i = 0; i < 24; i++) {
-      const candidateT = dayStart + i;
-      const h = hod(candidateT);
-      if (h >= 5 && h <= 20 && candidateT >= H0) {
-        const val = computeStationAqi(activeStation, candidateT, sim, cityBase);
-        if (val < bestVal) {
-          bestVal = val;
-          bestT = candidateT;
-        }
-      }
-    }
-    return bestT;
-  }, [selectedT, H0, activeStation, sim, cityBase]);
+  const bestOutdoor = useMemo(() => {
+    if (!selectedPoint) return null;
+    const selectedDate = wibDateKey(selectedPoint.timestamp);
+    let best: { lead: number; hour: number; timestamp: string; aqi: number } | null = null;
+    points.forEach((point, lead) => {
+      if (wibDateKey(point.timestamp) !== selectedDate) return;
+      const hour = wibHour(point.timestamp);
+      if (hour < 5 || hour > 20) return;
+      if (!best || point.aqi < best.aqi) best = { lead, hour, timestamp: point.timestamp, aqi: point.aqi };
+    });
+    return best;
+  }, [points, selectedPoint]);
 
-  // Contextual Indonesian advisory sentence
   const advisoryText = useMemo(() => {
     const adv =
       effectiveAqi <= 50
@@ -178,12 +238,13 @@ export function useForecastDashboard() {
         : effectiveAqi <= 200
         ? 'Udaranya mulai berat. Kalau kamu sensitif, kurangi di luar dan pakai masker ya.'
         : 'Udara lagi nggak bersahabat. Mending di dalam dulu, kalau keluar pakai N95.';
-    const bestSuffix =
-      bestOutdoorHour != null ? ` Jam paling enak buat keluar: ${pad2(hod(bestOutdoorHour))}.00.` : '';
-    return `Di ${activeStation.name}, udara lagi ${activeLevel.toLowerCase()} (AQI ${activeAqi}). ${adv}${bestSuffix}`;
-  }, [effectiveAqi, bestOutdoorHour, activeStation.name, activeLevel, activeAqi]);
+    const bestSuffix = bestOutdoor
+      ? ` Jam paling enak buat keluar: ${String(bestOutdoor.hour).padStart(2, '0')}.00.`
+      : '';
+    const simSuffix = simActive ? ' Nilai ini termasuk simulasi lokal what-if.' : '';
+    return `Di ${activeStation.name}, udara lagi ${activeLevel.toLowerCase()} (AQI ${activeAqi}). ${adv}${bestSuffix}${simSuffix}`;
+  }, [effectiveAqi, bestOutdoor, activeStation.name, activeLevel, activeAqi, simActive]);
 
-  // 4 Quick Advice Cards
   const adviceCards = useMemo<AdviceCard[]>(() => {
     return [
       {
@@ -234,7 +295,6 @@ export function useForecastDashboard() {
     ];
   }, [effectiveAqi]);
 
-  // 3x3 Pollutants & Weather Grid
   const metricsGrid = useMemo<AirQualityMetric[]>(() => {
     const polls = computePollutants(activeAqi, currentCalc.w);
     return [
@@ -245,28 +305,30 @@ export function useForecastDashboard() {
     ];
   }, [activeAqi, currentCalc.w]);
 
-  // Alert Bell Forecast Check
   const alertStatus = useMemo(() => {
-    let hit = null;
+    let hit: { lead: number; timestamp: string; aqi: number } | null = null;
     let maxPeak = 0;
-    for (let t = H0; t <= TMAX; t++) {
-      const a = computeStationAqi(activeStation, t, sim, cityBase);
-      if (a > maxPeak) maxPeak = a;
-      if (!hit && a > alertThreshold) hit = { t, a };
-    }
+    points.forEach((point, lead) => {
+      if (point.aqi > maxPeak) maxPeak = point.aqi;
+      if (!hit && point.aqi > alertThreshold) hit = { lead, timestamp: point.timestamp, aqi: point.aqi };
+    });
     return { hit, maxPeak };
-  }, [H0, TMAX, activeStation, sim, cityBase, alertThreshold]);
+  }, [points, alertThreshold]);
 
-  // What-if simulator comparison
-  const simActive = Object.keys(sim).length > 0;
-  const originalAqiAtSelected = useMemo(
-    () => computeStationAqi(activeStation, selectedT, {}, cityBase),
-    [activeStation, selectedT, cityBase]
-  );
+  const source = activeForecast?.source ?? null;
+  const isModelBacked = source === 'model-snapshot';
+  const sourceLabel = isModelBacked ? 'Snapshot model · simulasi' : source === 'synthetic' ? 'Sintetis' : null;
+  const lastDailyDate = daily.length > 0 ? daily[daily.length - 1].date : null;
+  const staleLabel = activeForecast?.stale
+    ? lastDailyDate
+      ? `Stale · s.d. ${formatWibDate(`${lastDailyDate}T12:00:00+07:00`)}`
+      : 'Stale'
+    : null;
 
   const handleCityChange = (nextCity: CityName) => {
     setCity(nextCity);
     setStationIdx((prev) => Math.min(prev, CITIES[nextCity].stations.length - 1));
+    setSelectedLeadState(0);
     triggerToast(`Pindah ke ${nextCity}, yuk intip udaranya`);
   };
 
@@ -301,11 +363,9 @@ export function useForecastDashboard() {
     }
   };
 
-  // Mascot SVG expression path based on AQI
   const mascotLevel = activeAqi <= 50 ? 0 : activeAqi <= 100 ? 1 : activeAqi <= 200 ? 2 : 3;
   const mascotMouthPaths = ['M-7 4Q0 11 7 4', 'M-5 6Q0 9 5 6', 'M-5 9Q0 5 5 9', 'M-5 10Q0 5 5 10'];
 
-  // Dynamic CSS custom properties for ambient aurora & gradient pills
   const rootCssVars = {
     '--a1': activePalette[0],
     '--a2': activePalette[1],
@@ -314,9 +374,20 @@ export function useForecastDashboard() {
   } as React.CSSProperties;
 
   return {
-    T0, H0, TMIN, TMAX,
+    // API status
+    status, error, retry, failures, byCity,
+    horizonHours: DASHBOARD_HORIZON_HOURS,
+    activeCityForecast, activeForecast, stationForecasts,
+    points, daily, generatedAt: activeForecast?.generatedAt ?? activeCityForecast?.generatedAt ?? null,
+    source, simulated: activeForecast?.simulated ?? activeCityForecast?.simulated ?? null,
+    stale: activeForecast?.stale ?? false, isModelBacked, sourceLabel, staleLabel,
+    originDate: activeForecast?.originDate ?? null,
+    modelGeneratedAt: activeForecast?.modelGeneratedAt ?? null,
+    model: activeForecast?.model ?? null,
+    cityRepresentatives,
+    // Interactive state
     activeTab, setActiveTab, city, setCity,
-    stationIdx, setStationIdx, selectedT, setSelectedT,
+    stationIdx, setStationIdx, selectedLead, setSelectedLead,
     profileIdx, setProfileIdx, sim, setSim,
     showZones, setShowZones, zoom, setZoom,
     alertOpen, setAlertOpen, alertThreshold, setAlertThreshold,
@@ -325,10 +396,11 @@ export function useForecastDashboard() {
     setToastMsg, openFactor, setOpenFactor, clockStr,
     triggerToast, cityData, stations, activeStation,
     cityBase, currentCalc, stationAqis, activeAqi,
+    baselineAqi, originalAqiAtSelected, simDeltas, simDelta, clockIndexForLead,
     nowStationAqi, activeColor, activeLevel, activePalette,
-    effectiveAqi, dateForT, dayName, greetingText,
-    bestOutdoorHour, advisoryText, adviceCards, metricsGrid,
-    alertStatus, simActive, originalAqiAtSelected, handleCityChange,
+    effectiveAqi, selectedPoint, selectedTimestamp, greetingText,
+    bestOutdoor, advisoryText, adviceCards, metricsGrid,
+    alertStatus, simActive, handleCityChange,
     toggleSimParam, copySummary, shareSummary, mascotLevel,
     mascotMouthPaths, rootCssVars,
   };

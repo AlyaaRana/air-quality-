@@ -19,7 +19,30 @@ export default function AirQualityForecastPage() {
       <ForecastAmbientBackground />
       <div className="relative z-10 max-w-[1320px] mx-auto flex flex-col gap-3">
         <ForecastHeader dashboard={dashboard} />
-        <ForecastTabContent dashboard={dashboard} />
+        {dashboard.status === 'loading' ? (
+          <main className="glass-panel rounded-[24px] p-8 sm:p-10 text-center">
+            <p className="font-display text-lg font-extrabold">Memuat prakiraan…</p>
+            <p className="text-sm text-[#9AA7AE] mt-1">
+              Mengambil prakiraan semua kota dari backend. Sebentar ya.
+            </p>
+          </main>
+        ) : dashboard.status === 'error' ? (
+          <main className="glass-panel rounded-[24px] p-8 sm:p-10 text-center">
+            <p className="font-display text-lg font-extrabold">Prakiraan belum bisa dimuat</p>
+            <p className="text-sm text-[#9AA7AE] mt-1 max-w-[520px] mx-auto">
+              {dashboard.error ?? 'Terjadi kesalahan saat memuat prakiraan.'}
+            </p>
+            <button
+              type="button"
+              onClick={dashboard.retry}
+              className="active-cream-pill mt-4 rounded-full px-5 py-2 text-sm font-extrabold cursor-pointer"
+            >
+              Coba lagi
+            </button>
+          </main>
+        ) : (
+          <ForecastTabContent dashboard={dashboard} />
+        )}
         <ForecastFooter />
       </div>
       <ToastNotification message={dashboard.toastMsg} />

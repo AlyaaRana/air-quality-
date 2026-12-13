@@ -39,6 +39,10 @@ Interactive docs: <http://localhost:8000/docs>
 | GET | `/` | Service metadata (name, version, docs links) |
 | GET | `/health` | Liveness check (alias: `/healthz`) |
 | GET | `/api/forecast?city=&station=&horizonHours=` | Hourly points (24/48/72); Semarang model stations come from the AI snapshot |
+| GET | `/api/forecast/city?city=&horizonHours=` | Bulk forecast: one `ForecastResponse` per station, shared `generatedAt` |
+| GET | `/api/model/summary?city=` | Model provenance + validation/test MAE/RMSE + improvement vs naïve |
+| GET | `/api/model/accuracy?city=&horizonHours=` | Test aggregates per horizon/region (`seriesAvailable: false`) |
+| GET | `/api/model/features?city=&horizonHours=` | Raw OLS coefficients per region/horizon (not SHAP) |
 | GET | `/api/cities` | City master |
 | GET | `/api/stations?city=` | Station master (all stations if `city` omitted) |
 
@@ -47,7 +51,18 @@ or slugs (`semarang`, `simpang-lima`).
 
 ```bash
 curl "http://localhost:8000/api/forecast?city=Semarang&station=Simpang%20Lima&horizonHours=72"
+curl "http://localhost:8000/api/forecast/city?city=Semarang&horizonHours=72"
+curl "http://localhost:8000/api/model/summary?city=Semarang"
+curl "http://localhost:8000/api/model/features?city=Semarang&horizonHours=48"
 ```
+
+Model insight availability: non-Semarang cities return `200` with
+`available: false, reason: "city_not_model_backed"`. A missing/broken snapshot
+returns `available: false, reason: "snapshot_unavailable"` unless
+`MODEL_STRICT=true` (`503 MODEL_UNAVAILABLE`). The committed seed has no
+coefficient block, so `/api/model/features` returns
+`available: false, reason: "coefficients_not_exported"` until a real refit
+embeds `features` (and optionally `periods`) in the snapshot.
 
 ## AI model snapshot
 
@@ -109,6 +124,9 @@ API process and neither installs ML packages into the backend image.
      --selection ../ai/outputs/selection.json \
      --out app/data/model_snapshot/snapshot.json
    ```
+
+   Add `--features ../ai/outputs/koefisien_simulasi.json` when OLS coefficients
+   are available; `periods` is copied from `selection.json` automatically.
 
 2. **Refit from Excel (separate `ai/.venv`).** Rebuild predictions and evaluation
    from the history workbook and the locked `selection.json`, then call the same
@@ -178,10 +196,11 @@ tests/                    Contract and snapshot tests
 
 ## Next milestones
 
-1. Phase B: pipeline is implemented (`ai/ispu`, `ai.refit`, importer, manual
-   workflow). Blocked on the AI team's Excel history + `selection.json` for the
-   first real refit.
-2. Phase C: `/api/model/summary|accuracy|features` (OLS coefficients, not SHAP),
-   then wire the dashboard to the API.
+1. Phase B/C backend + AI pipeline is implemented (`ai/ispu`, `ai.refit`,
+   importer, manual workflow, model insight endpoints, bulk city endpoint).
+   The first real refit is still blocked on the AI team's Excel history,
+   `selection.json`, and evaluation/raw exports.
+2. Dashboard wiring (Phase C frontend) is implemented; remaining work is
+   TimescaleDB/Redis and replacing synthetic/local simulations with real data.
 3. TimescaleDB schema + Alembic migrations, ingestion behind a scheduler.
 4. Redis cache, rate limiting, model versioning.

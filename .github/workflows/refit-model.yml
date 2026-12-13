@@ -60,3 +60,4 @@ jobs:
             backend/app/data/model_snapshot/snapshot.json
             ai/outputs/prediksi_ispu_simulasi.csv
             ai/outputs/evaluasi_simulasi.csv
+            ai/outputs/koefisien_simulasi.json

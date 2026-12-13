@@ -3,16 +3,18 @@ import { Icon } from '../Icon';
 import { TrendChart72H } from '../TrendChart72H';
 import * as mockForecastData from '../../data/mockForecastData';
 import type { ForecastDashboard } from '../../hooks/useForecastDashboard';
+import { formatWibDateTime } from '../../utils/time';
 
-const { PROFILES, clamp, pad2, hod, dayRelativeLabel } = mockForecastData;
+const { PROFILES, clamp } = mockForecastData;
 
 type Props = { dashboard: ForecastDashboard };
 
 export function StationForecastPanel({ dashboard }: Props) {
   const {
-    activeColor, activeLevel, selectedT, activeStation, activeAqi, activePalette, mascotMouthPaths,
+    activeColor, activeLevel, selectedTimestamp, activeStation, activeAqi, activePalette, mascotMouthPaths,
     mascotLevel, advisoryText, copySummary, profileIdx, setProfileIdx, adviceCards, metricsGrid,
-    nowStationAqi, H0, TMIN, TMAX, sim, cityBase, simActive, setSelectedT,
+    nowStationAqi, points, selectedLead, setSelectedLead, simDeltas, generatedAt, horizonHours,
+    simActive, sourceLabel, staleLabel,
   } = dashboard;
 
   return (
@@ -29,8 +31,23 @@ export function StationForecastPanel({ dashboard }: Props) {
             {activeLevel}
           </span>
           <span className="font-display font-bold text-xs text-[#9AA7AE]">
-            {dayRelativeLabel(selectedT)}, jam {pad2(hod(selectedT))}.00
+            {selectedTimestamp ? formatWibDateTime(selectedTimestamp) : 'Memuat prakiraan…'}
           </span>
+          {sourceLabel ? (
+            <span className="inline-flex items-center border border-[#2C3841] rounded-full px-2.5 py-0.5 font-display font-extrabold text-[11px] text-[#9AA7AE]">
+              {sourceLabel}
+            </span>
+          ) : null}
+          {staleLabel ? (
+            <span className="inline-flex items-center border border-[#EE9A5C] text-[#EE9A5C] rounded-full px-2.5 py-0.5 font-display font-extrabold text-[11px]">
+              {staleLabel}
+            </span>
+          ) : null}
+          {simActive ? (
+            <span className="inline-flex items-center border border-dashed border-[#EDE8DC]/60 text-[#EDE8DC] rounded-full px-2.5 py-0.5 font-display font-extrabold text-[11px]">
+              Simulasi lokal
+            </span>
+          ) : null}
         </div>
 
         {/* Station Title & Circular SVG Ring Gauge */}
@@ -163,8 +180,11 @@ export function StationForecastPanel({ dashboard }: Props) {
           ))}
         </div>
 
-        {/* 3x3 Pollutants & Weather Grid */}
-        <div className="grid grid-cols-3 gap-2 mt-2.5">
+        {/* 3x3 Pollutants & Weather Grid (local simulation) */}
+        <p className="font-display text-[11px] font-bold text-[#9AA7AE] mt-2.5 mb-1.5">
+          Cuaca &amp; polutan · Simulasi lokal
+        </p>
+        <div className="grid grid-cols-3 gap-2">
           {metricsGrid.map((m) => (
             <div
               key={m.name}
@@ -191,31 +211,25 @@ export function StationForecastPanel({ dashboard }: Props) {
             <p className="text-xs text-[#9AA7AE]">Geser atau ketuk grafik buat intip jam lainnya</p>
           </div>
           <span className="inline-flex items-center gap-1.5 border border-[#EDE8DC] text-[#EDE8DC] rounded-full px-2.5 py-0.5 font-display font-extrabold text-xs">
-            Sekarang · AQI {nowStationAqi}
+            Sekitar sekarang · AQI {nowStationAqi}
           </span>
         </div>
 
         <TrendChart72H
-          selectedT={selectedT}
-          onSelectT={setSelectedT}
-          H0={H0}
-          TMIN={TMIN}
-          TMAX={TMAX}
-          station={activeStation}
-          sim={sim}
-          cityBase={cityBase}
+          points={points}
+          selectedLead={selectedLead}
+          onSelectLead={setSelectedLead}
+          simDeltas={simDeltas}
+          generatedAt={generatedAt}
+          horizonHours={horizonHours}
           activeAqi={activeAqi}
         />
 
         {/* Chart Legend */}
         <div className="flex flex-wrap items-center gap-3.5 text-[11px] text-[#9AA7AE] mt-1.5">
           <span className="inline-flex items-center gap-1.5">
-            <i className="w-3.5 h-0.5 bg-[#6b7a77] rounded" />
-            Kemarin
-          </span>
-          <span className="inline-flex items-center gap-1.5">
             <i className="w-3.5 h-0.5 bg-[#8DBEE8] rounded" />
-            Prakiraan
+            {simActive ? 'Simulasi lokal' : 'Prakiraan'}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <i className="w-3.5 h-2 bg-[#8DBEE8]/30 rounded" />
@@ -224,7 +238,7 @@ export function StationForecastPanel({ dashboard }: Props) {
           {simActive && (
             <span className="inline-flex items-center gap-1.5">
               <i className="w-3.5 h-0.5 bg-[#B9C4C9] rounded" />
-              Prediksi asli
+              Prediksi asli (API)
             </span>
           )}
         </div>

@@ -13,17 +13,20 @@ ketentuan produksi.
 - Styling: Tailwind CSS
 - Entry aplikasi: `src/main.tsx`
 - Fitur utama: `src/features/air-quality-forecast`
-- Sumber data saat ini: dummy dan simulasi matematis lokal
+- Sumber data saat ini: AQI dari backend (`/api/forecast/city`); cuaca, polutan,
+  dan what-if tetap simulasi lokal berlabel `Simulasi lokal`
 - Client API: tersedia di `src/features/air-quality-forecast/services/forecastApi.ts`
+  (singleton `forecastClient.ts`, pemformatan WIB di `utils/time.ts`)
 - Build produksi: lulus dengan `npm run build`
 
 ### Backend
 
 Backend FastAPI sudah tersedia di `backend/` dan menyajikan
-`GET /api/forecast`, `GET /api/cities`, dan `GET /api/stations`. Dashboard belum
-memanggilnya. Stasiun Semarang memakai snapshot model AI (regresi OLS harian),
-sedangkan kota lain masih memakai generator sintetis. PostgreSQL/TimescaleDB,
-Redis, scheduler, dan endpoint model belum diimplementasikan.
+`GET /api/forecast`, `GET /api/forecast/city`, `GET /api/model/summary|accuracy|features`,
+`GET /api/cities`, dan `GET /api/stations`. Dashboard memanggil endpoint tersebut
+(Phase C selesai di sisi kontrak/UI). Stasiun Semarang memakai snapshot model AI
+(regresi OLS harian), sedangkan kota lain masih memakai generator sintetis.
+PostgreSQL/TimescaleDB, Redis, dan scheduler belum diimplementasikan.
 
 Semua angka yang disajikan saat ini bersifat simulasi. Snapshot model dilatih
 dengan data sintetis dan tidak boleh dianggap sebagai pengukuran atau prakiraan
@@ -63,13 +66,17 @@ Sensor/OpenAQ/BMKG/Open-Meteo
 |---|---|
 | `src/main.tsx` | Entry React dan mounting aplikasi |
 | `src/features/air-quality-forecast/pages/AirQualityForecastPage.tsx` | Komposisi halaman utama |
-| `src/features/air-quality-forecast/hooks/useForecastDashboard.ts` | State utama dashboard dan tempat integrasi API |
+| `src/features/air-quality-forecast/hooks/useForecastDashboard.ts` | State utama dashboard (lead-based, API-first) |
+| `src/features/air-quality-forecast/hooks/useCityForecasts.ts` | Bulk fetch 5 kota via `/api/forecast/city` |
+| `src/features/air-quality-forecast/hooks/useModelInsights.ts` | Fetch `/api/model/*` untuk tab Model |
+| `src/features/air-quality-forecast/utils/time.ts` | Pemformatan Asia/Jakarta (WIB) |
 | `src/features/air-quality-forecast/services/forecastApi.ts` | Client HTTP, URL, dan validasi response |
+| `src/features/air-quality-forecast/services/forecastClient.ts` | Singleton `forecastApi` (env/proxy) |
 | `src/features/air-quality-forecast/data/forecastTypes.ts` | Tipe TypeScript request dan response |
-| `src/features/air-quality-forecast/data/mockForecastData.ts` | Data kota/stasiun dan engine simulasi dummy |
-| `src/features/air-quality-forecast/data/mockModelData.ts` | Pipeline, SHAP, akurasi, dan KPI model dummy |
+| `src/features/air-quality-forecast/data/mockForecastData.ts` | Koordinat peta + engine simulasi lokal (cuaca/what-if) |
+| `src/features/air-quality-forecast/data/mockModelData.ts` | Label pipeline statis + `FEATURE_LABELS` OLS |
 | `src/features/air-quality-forecast/components/IsometricCityMap.tsx` | Peta isometrik dan marker stasiun |
-| `src/features/air-quality-forecast/components/TrendChart72H.tsx` | Grafik trend historis dan forecast |
+| `src/features/air-quality-forecast/components/TrendChart72H.tsx` | Grafik tren masa-depan saja dari `points` API |
 | `src/features/air-quality-forecast/components/tabs/MapTab.tsx` | Tab peta |
 | `src/features/air-quality-forecast/components/tabs/ComparisonTab.tsx` | Perbandingan kota/stasiun |
 | `src/features/air-quality-forecast/components/tabs/DailyForecastTab.tsx` | Prakiraan harian dan heatmap |
@@ -167,7 +174,10 @@ perhitungan sintetik frontend.
 
 ## 5. Konfigurasi Frontend
 
-Salin `.env.example` menjadi `.env.local`.
+Untuk pengembangan lokal tanpa `.env.local`, `vite.config.ts` mem-proxy `/api`
+ke `http://localhost:8000`, dan client memakai base URL relatif — dashboard
+langsung jalan selama backend hidup di port 8000. Salin `.env.example` menjadi
+`.env.local` hanya bila backend di host/port lain.
 
 ```env
 VITE_FORECAST_API_URL=http://localhost:8000
@@ -313,11 +323,10 @@ Penambahan field harus didaftarkan dan divalidasi di `forecastTypes.ts`.
 
 ---
 
-## 7. Endpoint Tambahan yang Direkomendasikan
+## 7. Endpoint Tambahan
 
-Status: **belum tersedia** (Phase C). Endpoint di bawah ini masih rencana dan
-belum diimplementasikan di `backend/`. Jangan mengandalkannya saat integrasi
-dashboard tahap ini.
+Status: **tersedia** (Phase C, ter-commit di `c3c0a5b C0-C2` untuk kontrak/backend;
+dashboard terhubung di Phase C frontend). Contoh di bawah mengikuti kontrak nyata.
 
 ### Master Kota
 
@@ -350,27 +359,35 @@ GET /api/stations?city=Semarang
 ]
 ```
 
+### Prakiraan Massal Kota
+
+```http
+GET /api/forecast/city?city=Semarang&horizonHours=72
+```
+
+Satu `generatedAt` bersama untuk semua stasiun; urutan stasiun mengikuti katalog
+backend. Dashboard memanggil endpoint ini untuk kelima kota sekaligus.
+
 ### Ringkasan Model
 
 ```http
-GET /api/model/summary?city=Semarang&horizonHours=48
+GET /api/model/summary?city=Semarang
 ```
 
-Contoh field:
+Field: `city`, `available`, `reason`, `source`, `simulated`, `stale`, `model`,
+`configuration`, `family`, `originDate`, `generatedAt`, `periods`, `horizons`,
+`stationCount`, `metrics {validation, test, naiveTestMae, improvementMae,
+improvementPercent}`. Tidak ada `rSquared` — snapshot tidak mengekspornya.
 
-- `rSquared`
-- `modelCount`
-- `horizons`
-- `modelName`
-- `lastEvaluatedAt`
-
-### SHAP Feature
+### Koefisien Fitur (bukan SHAP)
 
 ```http
 GET /api/model/features?city=Semarang&horizonHours=48
 ```
 
-Respons harus berisi nama fitur, nilai kepentingan, dan urutan peringkat.
+Respons berisi koefisien OLS mentah per daerah untuk horizon terpilih
+(`intercept` + pasangan `{name, value}` per nama fitur). Bila snapshot seed
+dipakai, responsnya `available: false, reason: "coefficients_not_exported"`.
 
 ### Evaluasi Model
 
@@ -378,8 +395,10 @@ Respons harus berisi nama fitur, nilai kepentingan, dan urutan peringkat.
 GET /api/model/accuracy?city=Semarang&horizonHours=48
 ```
 
-Respons harus berisi aktual, prediksi, MAE, MAPE/akurasi kategori, dan rentang
-tanggal evaluasi.
+Respons berisi agregat uji: `overall` (MAE/RMSE uji + perbaikan vs naïve),
+`byHorizon` (MAE rata-rata daerah + RMSE per horizon), `byRegion` (MAE per
+daerah/horizon), dan `seriesAvailable: false` — seri aktual-vs-prediksi serta
+akurasi kategori/R² tidak diekspor snapshot dan tidak boleh dibuat-buat.
 
 ---
 
@@ -512,8 +531,12 @@ minggu) dan memprediksi ISPU harian H+1…H+3 untuk lima daerah Semarang.
   terkalibrasi.
 - Titik per jam adalah interpolasi linear dari nilai harian pada pukul 12:00 WIB
   dan ditandai `derived: true`; tidak ada pola harian buatan.
-- Tidak ada SHAP. Rencana Phase C menampilkan koefisien regresi sebagai
-  "fitur paling berpengaruh", bukan nilai SHAP.
+- Tidak ada SHAP. Tab Model menampilkan koefisien OLS mentah (bila diekspor
+  refit lewat `koefisien_simulasi.json`) dan secara eksplisit melabelinya
+  "Koefisien OLS mentah, bukan SHAP". Seed saat ini belum punya blok
+  `features`, jadi kartu koefisien menampilkan keadaan tidak tersedia.
+- Tidak ada R²/akurasi kategori/seri aktual-vs-prediksi di snapshot; Tab Model
+  hanya menampilkan MAE/RMSE yang benar-benar diekspor.
 
 Snapshot ini kedaluwarsa setelah 2026-12-13 dan akan ditandai `stale: true`
 mulai 2026-12-14. Pipeline refit Phase B sudah tersedia (lihat `ai/REFIT.md`);
@@ -670,23 +693,22 @@ Checklist manual:
 
 ### Frontend
 
-- [ ] Tambahkan loading/error state
-- [ ] Panggil `createForecastApi()` dari dashboard
-- [ ] Batalkan request lama dengan `AbortController`
-- [ ] Petakan AQI point ke semua komponen
-- [ ] Ganti grafik dummy
-- [ ] Ganti heatmap dummy
-- [ ] Ganti ranking dan tabel stasiun
-- [ ] Ganti data tab Model
-- [ ] Tambahkan fallback demo yang jelas
-- [ ] Sembunyikan fallback jika production
-- [ ] Tambahkan test integrasi
+- [x] Tambahkan loading/error state (tanpa fallback mock diam-diam)
+- [x] Panggil `createForecastApi()` dari dashboard (`forecastClient`)
+- [x] Batalkan request lama dengan `AbortController`
+- [x] Petakan AQI point ke semua komponen (lead-based, WIB)
+- [x] Ganti grafik dummy (tren masa-depan saja, band dari API)
+- [x] Ganti heatmap dummy (dari titik per jam backend)
+- [x] Ganti ranking dan tabel stasiun
+- [x] Ganti data tab Model (agregat MAE/RMSE + koefisien OLS bila tersedia)
+- [x] Labeli simulasi lokal secara eksplisit (cuaca/polutan/what-if)
+- [ ] Tambahkan test integrasi frontend (saat ini: `tsc` + QA manual)
 
 ### Backend
 
 - [x] Buat endpoint `/api/forecast`
 - [x] Buat endpoint kota/stasiun
-- [ ] Buat endpoint model/evaluasi (Phase C)
+- [x] Buat endpoint model/evaluasi (Phase C: summary/accuracy/features + bulk city)
 - [ ] Siapkan schema database
 - [ ] Siapkan ingest sensor/cuaca
 - [ ] Siapkan scheduler retraining/inference
@@ -712,12 +734,12 @@ Checklist manual:
 
 ## 18. Kesimpulan
 
-Frontend sudah siap secara struktur, build, dan kontrak API awal. Backend FastAPI
-untuk `/api/forecast`, `/api/cities`, dan `/api/stations` sudah tersedia, dengan
-lima stasiun Semarang memakai snapshot model AI dan kota lain masih sintetis.
-Phase B (paket `ai/ispu`, CLI refit, dan importer snapshot) sudah selesai dan
-teruji dengan fixture; menjalankan refit nyata tinggal menunggu artefak dari tim
-AI. Langkah berikutnya: menambahkan endpoint model/evaluasi (Phase C),
-menghubungkan `useForecastDashboard` ke API, lalu mengganti grafik, peta, tabel,
-heatmap, dan tab model dari dummy ke data backend dengan label simulasi yang
-jelas.
+Frontend dan backend sudah terhubung penuh pada kontrak Phase C: dashboard
+mengambil bulk forecast kelima kota dan insight model dari FastAPI, dengan
+loading/error+retry dan tanpa fallback mock diam-diam. Lima stasiun Semarang
+memakai snapshot model AI; kota lain sintetis backend. Cuaca, polutan, dan
+what-if tetap simulasi lokal berlabel jelas. Phase B (paket `ai/ispu`, CLI refit,
+importer snapshot) sudah selesai dan teruji dengan fixture; menjalankan refit
+nyata tinggal menunggu artefak dari tim AI (Excel, `selection.json`, ekspor
+evaluasi/uji mentah). Langkah berikutnya: TimescaleDB/ingest/Redis dan
+penggantian simulasi lokal dengan data cuaca/polutan nyata.

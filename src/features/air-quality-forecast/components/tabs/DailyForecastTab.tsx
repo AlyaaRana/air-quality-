@@ -1,160 +1,285 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Icon } from '../Icon';
 import * as mockForecastData from '../../data/mockForecastData';
 import type { ForecastDashboard } from '../../hooks/useForecastDashboard';
+import type { ForecastPoint } from '../../data/forecastTypes';
+import {
+  formatWibDate,
+  formatWibDateTime,
+  formatWibDay,
+  formatWibTime,
+  relativeWibDay,
+  wibDateKey,
+  wibHour,
+} from '../../utils/time';
 
-const { clamp, computeStationAqi, computeWeather, computeConfidence, levelColor, levelLabel, pad2, hod, explainFactor } = mockForecastData;
+const { clamp, computeWeather, levelColor, levelLabel, pad2, explainFactor } = mockForecastData;
 
 type Props = { dashboard: ForecastDashboard };
 
+type DailyCard = {
+  key: string;
+  title: string;
+  dateKey: string | null;
+  aqi: number;
+  category: string;
+  confidence: number | null;
+  lowerBound: number | null;
+  upperBound: number | null;
+  leadIndices: number[];
+  firstLead: number | null;
+};
+
+const PERIOD_RANGES: Array<[number, number, string]> = [
+  [5, 10, 'Pagi'],
+  [11, 14, 'Siang'],
+  [15, 18, 'Sore'],
+  [19, 23, 'Malam'],
+];
+
+function mean(values: number[]): number | null {
+  if (values.length === 0) return null;
+  return Math.round(values.reduce((a, b) => a + b, 0) / values.length);
+}
+
 export function DailyForecastTab({ dashboard }: Props) {
   const {
-    activeStation, sim, cityBase, selectedT, dateForT, setSelectedT, TMIN, TMAX, H0,
-    dayName, activeAqi, currentCalc, openFactor, setOpenFactor,
+    activeStation, sim, selectedLead, setSelectedLead, points, daily,
+    activeAqi, currentCalc, openFactor, setOpenFactor, clockIndexForLead,
+    selectedTimestamp,
   } = dashboard;
+
+  const isAuthoritative = daily.length > 0;
+
+  const cards = useMemo<DailyCard[]>(() => {
+    if (isAuthoritative) {
+      return daily.map((entry) => {
+        const leadIndices = points
+          .map((point, index) => ({ point, index }))
+          .filter(({ point }) => wibDateKey(point.timestamp) === entry.date)
+          .map(({ index }) => index);
+        return {
+          key: `daily-${entry.date}-${entry.horizon}`,
+          title: entry.date,
+          dateKey: entry.date,
+          aqi: entry.aqi,
+          category: entry.category,
+          confidence: entry.confidence,
+          lowerBound: entry.lowerBound,
+          upperBound: entry.upperBound,
+          leadIndices,
+          firstLead: leadIndices[0] ?? null,
+        };
+      });
+    }
+
+    const windows: Array<{ label: string; start: number; end: number }> = [
+      { label: '24 jam ke depan', start: 0, end: 24 },
+      { label: '24–48 jam', start: 24, end: 48 },
+      { label: '48–72 jam', start: 48, end: 72 },
+    ];
+    return windows
+      .map((window) => {
+        const leadIndices = points
+          .map((_point, index) => index)
+          .filter((index) => index >= window.start && index < window.end && index < points.length);
+        if (leadIndices.length === 0) return null;
+        const windowPoints = leadIndices.map((index) => points[index]);
+        return {
+          key: `window-${window.start}`,
+          title: window.label,
+          dateKey: wibDateKey(windowPoints[0].timestamp),
+          aqi: mean(windowPoints.map((p) => p.aqi)) ?? 0,
+          category: levelLabel(mean(windowPoints.map((p) => p.aqi)) ?? 0),
+          confidence: mean(windowPoints.map((p) => p.confidence)),
+          lowerBound: mean(windowPoints.map((p) => p.lowerBound)),
+          upperBound: mean(windowPoints.map((p) => p.upperBound)),
+          leadIndices,
+          firstLead: leadIndices[0] ?? null,
+        } satisfies DailyCard;
+      })
+      .filter((card): card is DailyCard => card !== null);
+  }, [daily, points, isAuthoritative]);
+
+  const heatmapRows = useMemo(() => {
+    const rows = new Map<string, Array<{ lead: number; point: ForecastPoint }>>();
+    points.forEach((point, lead) => {
+      const key = wibDateKey(point.timestamp);
+      const row = rows.get(key) ?? [];
+      row.push({ lead, point });
+      rows.set(key, row);
+    });
+    return [...rows.entries()];
+  }, [points]);
+
+  const weatherForLeads = (leadIndices: number[]) => {
+    if (leadIndices.length === 0) return null;
+    const weathers = leadIndices.map((lead) => computeWeather(clockIndexForLead(lead), sim));
+    return {
+      maxRain: Math.round(Math.max(...weathers.map((w) => w.rain)) * 100),
+      minTemp: Math.round(Math.min(...weathers.map((w) => w.temp))),
+      maxTemp: Math.round(Math.max(...weathers.map((w) => w.temp))),
+    };
+  };
+
+  const bestForLeads = (leadIndices: number[]) => {
+    let best: { hour: number; aqi: number } | null = null;
+    for (const lead of leadIndices) {
+      const point = points[lead];
+      const hour = wibHour(point.timestamp);
+      if (hour < 5 || hour > 20) continue;
+      if (!best || point.aqi < best.aqi) best = { hour, aqi: point.aqi };
+    }
+    return best;
+  };
+
+  const selectedDateKey = selectedTimestamp ? wibDateKey(selectedTimestamp) : null;
 
   return (
     <main className="flex flex-col gap-3">
-      {/* 3 Daily Forecast Cards */}
+      <p className="text-xs text-[#9AA7AE]">
+        {isAuthoritative
+          ? 'Kartu harian dari model backend (H+1…H+3). Batang periode dan rentang dihitung dari titik per jam pada tanggal yang sama bila tersedia.'
+          : 'Diringkas dari titik per jam backend (kota ini belum punya prakiraan harian model).'}
+      </p>
+
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        {['Hari Ini', 'Besok', 'Lusa'].map((label, d) => {
-          const dayHours = Array.from({ length: 24 }, (_, k) => d * 24 + k);
-          const aqis = dayHours.map((t) => computeStationAqi(activeStation, t, sim, cityBase));
-          const avgAqi = Math.round(aqis.reduce((a, b) => a + b, 0) / 24);
-          const minAqi = Math.min(...aqis);
-          const maxAqi = Math.max(...aqis);
-
-          const prevAvg =
-            d === 0
-              ? cityBase + 12
-              : Math.round(
-                  Array.from({ length: 24 }, (_, k) =>
-                    computeStationAqi(activeStation, (d - 1) * 24 + k, sim, cityBase)
-                  ).reduce((a, b) => a + b, 0) / 24
-                );
-          const diff = avgAqi - prevAvg;
+        {cards.map((card, d) => {
+          const cardPoints = card.leadIndices.map((lead) => points[lead]);
+          const range =
+            cardPoints.length > 0
+              ? `${Math.min(...cardPoints.map((p) => p.aqi))}–${Math.max(...cardPoints.map((p) => p.aqi))}`
+              : '—';
+          const prevAvg = d > 0 ? cards[d - 1].aqi : null;
+          const diff = prevAvg == null ? null : card.aqi - prevAvg;
           const trend =
-            diff > 5
-              ? { text: 'Memburuk', arrow: '▲', color: '#EE9A5C' }
-              : diff < -5
-              ? { text: 'Membaik', arrow: '▼', color: '#62C48F' }
-              : { text: 'Stabil', arrow: '▬', color: '#9AA7AE' };
+            diff == null
+              ? null
+              : diff > 5
+                ? { text: 'Memburuk', arrow: '▲', color: '#EE9A5C' }
+                : diff < -5
+                  ? { text: 'Membaik', arrow: '▼', color: '#62C48F' }
+                  : { text: 'Stabil', arrow: '▬', color: '#9AA7AE' };
 
-          const periodBlocks = [
-            [5, 10],
-            [11, 14],
-            [15, 18],
-            [19, 23],
-          ].map(([start, end]) => {
-            const slice = aqis.slice(start, end + 1);
-            return Math.round(slice.reduce((a, b) => a + b, 0) / slice.length);
-          });
+          const periodBlocks = PERIOD_RANGES.map(([start, end]) =>
+            mean(
+              cardPoints
+                .filter((p) => wibHour(p.timestamp) >= start && wibHour(p.timestamp) <= end)
+                .map((p) => p.aqi)
+            )
+          );
 
-          const weathers = dayHours.map((t) => computeWeather(t, sim));
-          const maxRain = Math.round(Math.max(...weathers.map((w) => w.rain)) * 100);
-          const minTemp = Math.round(Math.min(...weathers.map((w) => w.temp)));
-          const maxTemp = Math.round(Math.max(...weathers.map((w) => w.temp)));
-
-          let bestHour = 5;
-          for (let k = 5; k <= 20; k++) {
-            if (aqis[k] < aqis[bestHour]) bestHour = k;
-          }
-
-          const isSelectedDay = Math.floor(selectedT / 24) === d;
-          const cardColor = levelColor(avgAqi);
-          const dateFormatted = dateForT(d * 24).toLocaleDateString('id-ID', {
-            day: 'numeric',
-            month: 'short',
-          });
+          const weather = weatherForLeads(card.leadIndices);
+          const best = bestForLeads(card.leadIndices);
+          const cardDateIso = card.dateKey ? `${card.dateKey}T12:00:00+07:00` : null;
+          const relative = card.dateKey ? relativeWibDay(card.dateKey) : null;
+          const headingParts = [
+            relative,
+            cardDateIso ? formatWibDay(cardDateIso) : null,
+            cardDateIso ? formatWibDate(cardDateIso) : card.title,
+          ].filter(Boolean);
+          const isSelected =
+            card.firstLead != null &&
+            (card.leadIndices.includes(selectedLead) ||
+              (selectedDateKey != null && card.dateKey === selectedDateKey));
+          const cardColor = levelColor(card.aqi);
+          const selectCard = () => {
+            if (card.firstLead != null) setSelectedLead(card.firstLead);
+          };
 
           return (
             <div
-              key={label}
+              key={card.key}
               role="button"
               tabIndex={0}
-              onClick={() => setSelectedT(clamp(d * 24 + 12, TMIN, TMAX))}
+              aria-disabled={card.firstLead == null}
+              onClick={selectCard}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  setSelectedT(clamp(d * 24 + 12, TMIN, TMAX));
+                  selectCard();
                 }
               }}
               className={`glass-panel rounded-[24px] p-4 sm:p-5 cursor-pointer transition-all hover:-translate-y-0.5 ${
-                isSelectedDay
-                  ? 'border-[#8DBEE8] shadow-[0_0_0_1px_var(--a2),0_12px_34px_-14px_var(--a1)]'
-                  : ''
+                isSelected ? 'border-[#8DBEE8] shadow-[0_0_0_1px_var(--a2),0_12px_34px_-14px_var(--a1)]' : ''
               }`}
             >
-              <div className="flex items-center justify-between mb-1.5">
+              <div className="flex items-center justify-between mb-1.5 gap-2">
                 <span className="font-display text-xs font-bold text-[#9AA7AE]">
-                  {label} · {dateFormatted}
+                  {headingParts.join(' · ')}
+                  {isAuthoritative && card.dateKey ? ` · H+${d + 1}` : ''}
+                  {!isAuthoritative ? ` · ${card.title}` : ''}
                 </span>
-                <span className="font-display text-xs font-bold" style={{ color: trend.color }}>
-                  {trend.arrow} {trend.text}
-                </span>
+                {trend ? (
+                  <span className="font-display text-xs font-bold shrink-0" style={{ color: trend.color }}>
+                    {trend.arrow} {trend.text}
+                  </span>
+                ) : null}
               </div>
 
               <div className="flex items-end justify-between">
                 <span className="font-display text-[34px] font-bold leading-none" style={{ color: cardColor }}>
-                  {avgAqi}
+                  {card.aqi}
                 </span>
                 <span
                   className="inline-flex items-center gap-1.5 border rounded-full px-2.5 py-0.5 font-display font-extrabold text-xs"
                   style={{ color: cardColor, borderColor: cardColor }}
                 >
                   <i className="w-1.5 h-1.5 rounded-full bg-current" />
-                  {levelLabel(avgAqi)}
+                  {card.category}
                 </span>
               </div>
 
-              {/* 4 Period Vertical Bars */}
               <div className="grid grid-cols-4 gap-1.5 items-end h-[84px] my-3">
                 {periodBlocks.map((val, j) => (
                   <div key={j} className="grid gap-1 content-end text-center h-full">
-                    <b className="font-display text-[10px] font-bold" style={{ color: levelColor(val) }}>
-                      {val}
+                    <b className="font-display text-[10px] font-bold" style={{ color: val == null ? '#9AA7AE' : levelColor(val) }}>
+                      {val ?? '—'}
                     </b>
                     <i
                       className="block rounded-[5px] transition-all duration-500"
                       style={{
-                        height: `${clamp(val / 1.8, 6, 58)}px`,
-                        backgroundColor: levelColor(val),
+                        height: `${val == null ? 6 : clamp(val / 1.8, 6, 58)}px`,
+                        backgroundColor: val == null ? '#2C3841' : levelColor(val),
                       }}
                     />
-                    <span className="text-[9.5px] text-[#9AA7AE]">{['Pagi', 'Siang', 'Sore', 'Malam'][j]}</span>
+                    <span className="text-[9.5px] text-[#9AA7AE]">{PERIOD_RANGES[j][2]}</span>
                   </div>
                 ))}
               </div>
 
-              {/* Metadata Rows */}
               <div className="flex justify-between text-[11.5px] text-[#9AA7AE] border-t border-dashed border-[#2C3841] pt-1.5 mt-1">
-                <span>Rentang AQI</span>
+                <span>Rentang AQI (titik per jam)</span>
+                <b className="text-[#EEEBE3]">{range}</b>
+              </div>
+              <div className="flex justify-between text-[11.5px] text-[#9AA7AE] border-t border-dashed border-[#2C3841] pt-1.5 mt-1">
+                <span>Batas prakiraan</span>
                 <b className="text-[#EEEBE3]">
-                  {minAqi}–{maxAqi}
+                  {card.lowerBound != null && card.upperBound != null
+                    ? `${card.lowerBound}–${card.upperBound}`
+                    : '—'}
                 </b>
               </div>
               <div className="flex justify-between text-[11.5px] text-[#9AA7AE] border-t border-dashed border-[#2C3841] pt-1.5 mt-1">
-                <span>Hujan maks · Suhu</span>
+                <span>Hujan maks · Suhu (simulasi lokal)</span>
                 <b className="text-[#EEEBE3]">
-                  {maxRain}% · {minTemp}–{maxTemp}°C
+                  {weather ? `${weather.maxRain}% · ${weather.minTemp}–${weather.maxTemp}°C` : '—'}
                 </b>
               </div>
               <div className="flex justify-between text-[11.5px] text-[#9AA7AE] border-t border-dashed border-[#2C3841] pt-1.5 mt-1">
                 <span>Waktu terbaik di luar</span>
-                <b className="text-[#EEEBE3]">{pad2(bestHour)}:00</b>
+                <b className="text-[#EEEBE3]">{best ? `${pad2(best.hour)}:00` : '—'}</b>
               </div>
               <div className="flex justify-between text-[11.5px] text-[#9AA7AE] border-t border-dashed border-[#2C3841] pt-1.5 mt-1">
                 <span>Seberapa yakin</span>
-                <b className="text-[#EEEBE3]">{computeConfidence(d * 24 + 12, H0, weathers[12])}%</b>
+                <b className="text-[#EEEBE3]">{card.confidence != null ? `${card.confidence}%` : '—'}</b>
               </div>
             </div>
           );
         })}
       </div>
 
-      {/* Bottom Row: Hourly Heatmap & Explainable AI */}
       <div className="grid grid-cols-1 lg:grid-cols-[1.2fr_1fr] gap-3">
-        {/* Peta Panas Per Jam (3x24) */}
         <section className="glass-panel rounded-[24px] p-4 sm:p-5">
           <div className="flex items-center gap-2.5 mb-3">
             <span className="w-8 h-8 rounded-[12px] border border-[#EDE8DC]/35 bg-[#EDE8DC]/10 text-[#EDE8DC] grid place-items-center shrink-0">
@@ -162,12 +287,12 @@ export function DailyForecastTab({ dashboard }: Props) {
             </span>
             <div>
               <h3 className="font-display text-[15px] font-extrabold leading-tight">Peta Panas Per Jam</h3>
-              <p className="text-xs text-[#9AA7AE]">Ketuk kotaknya buat pilih jam. Yang pudar sudah lewat.</p>
+              <p className="text-xs text-[#9AA7AE]">Dari titik per jam backend. Ketuk kotaknya buat pilih jam.</p>
             </div>
           </div>
 
           <div className="overflow-x-auto pb-1">
-            <div className="min-w-[460px] grid grid-cols-[56px_repeat(24,minmax(0,1fr))] gap-[3px] items-center">
+            <div className="min-w-[460px] grid grid-cols-[72px_repeat(24,minmax(0,1fr))] gap-[3px] items-center">
               <span />
               {Array.from({ length: 24 }, (_, k) => (
                 <span key={k} className="text-center font-display text-[9px] text-[#9AA7AE]">
@@ -175,37 +300,40 @@ export function DailyForecastTab({ dashboard }: Props) {
                 </span>
               ))}
 
-              {['Hari Ini', 'Besok', 'Lusa'].map((dName, d) => (
-                <React.Fragment key={dName}>
-                  <span className="text-[10.5px] text-[#9AA7AE] font-semibold">{dName}</span>
-                  {Array.from({ length: 24 }, (_, k) => {
-                    const t = d * 24 + k;
-                    const val = computeStationAqi(activeStation, t, sim, cityBase);
-                    const isCurrent = t === selectedT;
-                    return (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => setSelectedT(clamp(t, TMIN, TMAX))}
-                        title={`${pad2(k)}:00 · AQI ${val}`}
-                        aria-label={`${dName} ${pad2(k)}.00 AQI ${val}`}
-                        className={`h-[26px] rounded-[4px] border-0 cursor-pointer transition-transform hover:scale-125 hover:z-10 ${
-                          isCurrent ? 'ring-2 ring-white z-10' : ''
-                        }`}
-                        style={{
-                          backgroundColor: levelColor(val),
-                          opacity: t < H0 ? 0.3 : 1,
-                        }}
-                      />
-                    );
-                  })}
-                </React.Fragment>
-              ))}
+              {heatmapRows.map(([dateKey, entries]) => {
+                const byHour = new Map(entries.map(({ lead, point }) => [wibHour(point.timestamp), { lead, point }]));
+                const labelIso = `${dateKey}T12:00:00+07:00`;
+                return (
+                  <React.Fragment key={dateKey}>
+                    <span className="text-[10.5px] text-[#9AA7AE] font-semibold">
+                      {`${formatWibDay(labelIso).slice(0, 3)} ${formatWibDate(labelIso)}`}
+                    </span>
+                    {Array.from({ length: 24 }, (_, k) => {
+                      const cell = byHour.get(k);
+                      if (!cell) return <span key={k} className="h-[26px] rounded-[4px] bg-[#202A31]/50" />;
+                      const { lead, point } = cell;
+                      const isCurrent = lead === selectedLead;
+                      return (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => setSelectedLead(lead)}
+                          title={`${formatWibDay(point.timestamp)} ${formatWibTime(point.timestamp)} · AQI ${point.aqi}`}
+                          aria-label={`${formatWibDay(point.timestamp)} ${formatWibDate(point.timestamp)} ${formatWibTime(point.timestamp)} AQI ${point.aqi}`}
+                          className={`h-[26px] rounded-[4px] border-0 cursor-pointer transition-transform hover:scale-125 hover:z-10 ${
+                            isCurrent ? 'ring-2 ring-white z-10' : ''
+                          }`}
+                          style={{ backgroundColor: levelColor(point.aqi) }}
+                        />
+                      );
+                    })}
+                  </React.Fragment>
+                );
+              })}
             </div>
           </div>
         </section>
 
-        {/* Kenapa Prediksinya Begini? (Explainable AI Diverging Bars) */}
         <section className="glass-panel rounded-[24px] p-4 sm:p-5">
           <div className="flex items-center gap-2.5 mb-3">
             <span className="w-8 h-8 rounded-[12px] border border-[#EDE8DC]/35 bg-[#EDE8DC]/10 text-[#EDE8DC] grid place-items-center shrink-0">
@@ -216,7 +344,11 @@ export function DailyForecastTab({ dashboard }: Props) {
                 Kenapa Prediksinya Begini?
               </h3>
               <p className="text-xs text-[#9AA7AE]">
-                {activeStation.name} · {dayName(selectedT)} {pad2(hod(selectedT))}.00 · titik awal {cityBase} → AQI{' '}
+                Simulasi lokal · bukan penjelasan model backend
+              </p>
+              <p className="text-xs text-[#9AA7AE]">
+                {activeStation.name}
+                {selectedTimestamp ? ` · ${formatWibDateTime(selectedTimestamp)}` : ''} · AQI{' '}
                 {activeAqi}
               </p>
             </div>

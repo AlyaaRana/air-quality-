@@ -1,6 +1,7 @@
 import React from 'react';
 import { Icon } from '../Icon';
-import { CITY_NAMES, isCityName, hod, pad2 } from '../../data/mockForecastData';
+import { CITY_NAMES, isCityName } from '../../data/mockForecastData';
+import { formatWibDay, formatWibTime } from '../../utils/time';
 import type { ForecastDashboard } from '../../hooks/useForecastDashboard';
 
 type Props = { dashboard: ForecastDashboard };
@@ -15,7 +16,7 @@ export function ForecastHeader({ dashboard }: Props) {
   const {
     activeTab, setActiveTab, city, handleCityChange, alertOpen, setAlertOpen, alertThreshold,
     setAlertThreshold, alertEnabled, setAlertEnabled, bellRef, activeStation, alertStatus,
-    dayName, shareSummary, clockStr, greetingText, triggerToast,
+    shareSummary, clockStr, greetingText, triggerToast,
   } = dashboard;
   const selectCity = (value: string) => {
     if (isCityName(value)) handleCityChange(value);
@@ -139,9 +140,7 @@ export function ForecastHeader({ dashboard }: Props) {
               />
               <p className="text-xs text-[#EEEBE3] my-2">
                 {alertStatus.hit
-                  ? `Heads up! ${dayName(alertStatus.hit.t)} jam ${pad2(hod(alertStatus.hit.t))}.00 AQI diprediksi ${
-                      alertStatus.hit.a
-                    }.`
+                  ? `Heads up! ${formatWibDay(alertStatus.hit.timestamp)} jam ${formatWibTime(alertStatus.hit.timestamp)} AQI diprediksi ${alertStatus.hit.aqi}.`
                   : `Aman, belum ada yang lewat batas. Puncaknya AQI ${alertStatus.maxPeak}.`}
               </p>
               <div className="flex gap-2 mt-3">

@@ -1,5 +1,6 @@
 export { default } from './pages/AirQualityForecastPage';
 export { createForecastApi } from './services/forecastApi';
+export { forecastApi } from './services/forecastClient';
 export type { ForecastApi } from './services/forecastApi';
 export type {
   AdviceCard,

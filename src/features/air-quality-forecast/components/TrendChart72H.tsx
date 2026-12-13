@@ -1,24 +1,37 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as mockForecastData from '../data/mockForecastData';
+import type { ForecastPoint } from '../data/forecastTypes';
+import { formatWibTime } from '../utils/time';
 
-const {
-  PALETTES,
-  clamp,
-  pad2,
-  levelIndex,
-  levelColor,
-  hod,
-  computeWeather,
-  computeStationAqi,
-  computeUncertainty,
-} = mockForecastData;
+const { PALETTES, clamp, levelIndex, levelColor } = mockForecastData;
 
 /* ============================================================================
-   5. INTERACTIVE 72-HOUR TREND CHART COMPONENT
+   FUTURE-ONLY TREND CHART
+   X domain 0..horizonHours. API point i sits at +i+1 hours; "Sekarang" at 0.
+   Band comes from API lowerBound/upperBound. When a local what-if delta is
+   active, the solid line + shifted band are the simulated (local) series and
+   the dashed line is the API baseline.
    ============================================================================ */
 
-export function TrendChart72H({ selectedT, onSelectT, H0, TMIN, TMAX, station, sim, cityBase, activeAqi }) {
-  const containerRef = useRef(null);
+type Props = {
+  points: ForecastPoint[];
+  selectedLead: number;
+  onSelectLead: (lead: number) => void;
+  simDeltas?: number[];
+  generatedAt?: string | null;
+  horizonHours: number;
+  activeAqi: number;
+};
+
+export function TrendChart72H({
+  points,
+  selectedLead,
+  onSelectLead,
+  simDeltas,
+  horizonHours,
+  activeAqi,
+}: Props) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(540);
   const draggingRef = useRef(false);
 
@@ -39,61 +52,52 @@ export function TrendChart72H({ selectedT, onSelectT, H0, TMIN, TMAX, station, s
   const pb = 26;
   const iw = width - pl - pr;
   const ih = height - pt - pb;
-  const totalSteps = TMAX - TMIN;
 
-  const { series, yMax } = useMemo(() => {
-    const timestamps = Array.from({ length: totalSteps + 1 }, (_, i) => TMIN + i);
-    const forecast = timestamps.map((t) => computeStationAqi(station, t, sim, cityBase));
-    const original = timestamps.map((t) => computeStationAqi(station, t, {}, cityBase));
-    const historical = timestamps.map((t, i) => original[i] + Math.round(Math.sin(t * 1.7) * 3));
-    const uncertainties = timestamps.map((t) => computeUncertainty(t, H0, computeWeather(t, sim)));
-    const maxVal = Math.max(160, ...forecast.map((v) => v + 25));
-    return {
-      series: { timestamps, forecast, original, historical, uncertainties },
-      yMax: maxVal,
-    };
-  }, [station, sim, cityBase, H0, TMIN, totalSteps]);
+  const lastLead = Math.max(0, points.length - 1);
+  const lead = clamp(selectedLead, 0, lastLead);
+  const simActive = Array.isArray(simDeltas) && simDeltas.some((delta) => delta !== 0);
+  const displayAqi = (index: number) =>
+    points[index] ? points[index].aqi + (simActive ? (simDeltas?.[index] ?? 0) : 0) : 0;
 
-  const X = useCallback((t) => pl + ((t - TMIN) / totalSteps) * iw, [pl, TMIN, totalSteps, iw]);
-  const Y = useCallback((v) => pt + ih - (v / yMax) * ih, [pt, ih, yMax]);
-
-  const nowIdx = H0 - TMIN;
-  const simActive = Object.keys(sim).length > 0;
-  const activePalette = PALETTES[levelIndex(activeAqi)];
-
-  const futPoints = series.timestamps
-    .slice(nowIdx)
-    .map((t, j) => `${X(t).toFixed(1)},${Y(series.forecast[nowIdx + j]).toFixed(1)}`);
-
-  const upperBand = series.timestamps
-    .slice(nowIdx)
-    .map((t, j) => `${X(t).toFixed(1)},${Y(series.forecast[nowIdx + j] + series.uncertainties[nowIdx + j]).toFixed(1)}`);
-
-  const lowerBand = series.timestamps
-    .slice(nowIdx)
-    .map(
-      (t, j) =>
-        `${X(t).toFixed(1)},${Y(Math.max(5, series.forecast[nowIdx + j] - series.uncertainties[nowIdx + j])).toFixed(1)}`
+  const yMax = Math.max(
+    160,
+    ...points.map(
+      (point) =>
+        Math.max(point.upperBound, point.aqi) +
+        (simActive ? Math.abs(simDeltas?.[points.indexOf(point)] ?? 0) : 0) +
+        25
     )
-    .reverse();
+  );
 
-  const histPoints = series.timestamps
-    .slice(0, nowIdx + 1)
-    .map((t, j) => `${X(t).toFixed(1)},${Y(series.historical[j]).toFixed(1)}`)
-    .join(' ');
+  const X = useCallback((leadAhead: number) => pl + (leadAhead / horizonHours) * iw, [pl, horizonHours, iw]);
+  const Y = useCallback((v: number) => pt + ih - (v / yMax) * ih, [pt, ih, yMax]);
 
-  const origPoints = series.timestamps
-    .slice(nowIdx)
-    .map((t, j) => `${X(t).toFixed(1)},${Y(series.original[nowIdx + j]).toFixed(1)}`)
-    .join(' ');
-
-  const selectedIdx = clamp(selectedT - TMIN, 0, totalSteps);
-  const selX = X(selectedT);
-  const selAqi = series.forecast[selectedIdx];
+  const activePalette = PALETTES[levelIndex(activeAqi)];
+  const selectedPoint = points[lead];
+  const selAqi = selectedPoint ? Math.round(displayAqi(lead)) : activeAqi;
+  const selX = X(lead + 1);
   const selY = Y(selAqi);
   const selColor = levelColor(selAqi);
-  const badgeX = clamp(selX, 52, width - 52);
+  const badgeX = clamp(selX, 58, width - 58);
   const badgeY = Math.max(2, selY - 34);
+
+  const baselinePoints = points
+    .map((point, index) => `${X(index + 1).toFixed(1)},${Y(point.aqi).toFixed(1)}`)
+    .join(' ');
+  const simPoints = points
+    .map((_point, index) => `${X(index + 1).toFixed(1)},${Y(displayAqi(index)).toFixed(1)}`)
+    .join(' ');
+
+  const shifted = (value: number, index: number) => value + (simActive ? (simDeltas?.[index] ?? 0) : 0);
+  const upperBand = points
+    .map((point, index) => `${X(index + 1).toFixed(1)},${Y(shifted(point.upperBound, index)).toFixed(1)}`);
+  const lowerBand = points
+    .map((point, index) => `${X(index + 1).toFixed(1)},${Y(Math.max(0, shifted(point.lowerBound, index))).toFixed(1)}`)
+    .reverse();
+  const bandPoints = [...upperBand, ...lowerBand].join(' ');
+
+  const nowAqi = points[0] ? displayAqi(0) : 0;
+
   const categoryBands: Array<[number, number, string]> = [
     [0, 50, '#62C48F'],
     [50, 100, '#E6C65A'],
@@ -101,22 +105,21 @@ export function TrendChart72H({ selectedT, onSelectT, H0, TMIN, TMAX, station, s
     [200, 300, '#E2686B'],
   ];
   const xAxisTicks: Array<[number, string]> = [
-    [TMIN, '-24j'],
-    [H0, 'Sekarang'],
-    [H0 + 24, '+24j'],
-    [H0 + 48, '+48j'],
-    [H0 + 72, '+72j'],
+    [0, 'Sekarang'],
+    ...(horizonHours >= 24 ? [[24, '+24j'] as [number, string]] : []),
+    ...(horizonHours >= 48 ? [[48, '+48j'] as [number, string]] : []),
+    ...(horizonHours >= 72 ? [[72, '+72j'] as [number, string]] : []),
   ];
 
-  const scrubFromClientX = (clientX) => {
+  const scrubFromClientX = (clientX: number) => {
     if (!containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
-    const rawT = TMIN + ((clientX - rect.left - pl) / iw) * totalSteps;
-    onSelectT(clamp(Math.round(rawT), TMIN, TMAX));
+    const leadAhead = ((clientX - rect.left - pl) / iw) * horizonHours;
+    onSelectLead(clamp(Math.round(leadAhead) - 1, 0, lastLead));
   };
 
-  const handleKeyDown = (e) => {
-    const stepMap = {
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    const stepMap: Record<string, number> = {
       ArrowRight: 1,
       ArrowLeft: -1,
       ArrowUp: 6,
@@ -126,15 +129,23 @@ export function TrendChart72H({ selectedT, onSelectT, H0, TMIN, TMAX, station, s
     };
     if (stepMap[e.key] != null) {
       e.preventDefault();
-      onSelectT(clamp(selectedT + stepMap[e.key], TMIN, TMAX));
+      onSelectLead(clamp(lead + stepMap[e.key], 0, lastLead));
     } else if (e.key === 'Home') {
       e.preventDefault();
-      onSelectT(TMIN);
+      onSelectLead(0);
     } else if (e.key === 'End') {
       e.preventDefault();
-      onSelectT(TMAX);
+      onSelectLead(lastLead);
     }
   };
+
+  if (points.length === 0) {
+    return (
+      <div className="rounded-[16px] border border-dashed border-[#2C3841] px-4 py-10 text-center text-sm text-[#9AA7AE]">
+        Prakiraan belum tersedia untuk titik ini.
+      </div>
+    );
+  }
 
   return (
     <div
@@ -143,8 +154,8 @@ export function TrendChart72H({ selectedT, onSelectT, H0, TMIN, TMAX, station, s
       role="slider"
       aria-label="Pilih jam pada grafik"
       aria-valuemin={0}
-      aria-valuemax={totalSteps}
-      aria-valuenow={selectedIdx}
+      aria-valuemax={lastLead}
+      aria-valuenow={lead}
       onKeyDown={handleKeyDown}
       onPointerDown={(e) => {
         draggingRef.current = true;
@@ -174,7 +185,6 @@ export function TrendChart72H({ selectedT, onSelectT, H0, TMIN, TMAX, station, s
           </linearGradient>
         </defs>
 
-        {/* ISPU Category Horizontal Bands */}
         {categoryBands.map(([low, high, fill]) =>
           low < yMax ? (
             <rect
@@ -189,7 +199,6 @@ export function TrendChart72H({ selectedT, onSelectT, H0, TMIN, TMAX, station, s
           ) : null
         )}
 
-        {/* Horizontal Gridlines & Y-Axis Ticks */}
         {[50, 100, 150]
           .filter((v) => v < yMax)
           .map((v) => (
@@ -201,38 +210,25 @@ export function TrendChart72H({ selectedT, onSelectT, H0, TMIN, TMAX, station, s
             </g>
           ))}
 
-        {/* Uncertainty Shaded Polygon */}
-        <polygon points={[...upperBand, ...lowerBand].join(' ')} fill="#8DBEE8" opacity="0.14" />
+        <polygon points={bandPoints} fill="#8DBEE8" opacity="0.14" />
 
-        {/* Area Fill Under Forecast */}
         <polygon
-          points={`${futPoints.join(' ')} ${X(TMAX)},${Y(0)} ${X(H0)},${Y(0)}`}
+          points={`${simActive ? simPoints : baselinePoints} ${X(Math.min(horizonHours, points.length))},${Y(0)} ${X(1)},${Y(0)}`}
           fill="url(#trendAreaGrad)"
         />
 
-        {/* Historical Curve (-24h to Now) */}
-        <polyline
-          points={histPoints}
-          fill="none"
-          stroke="#6b7a77"
-          strokeWidth="2"
-          strokeDasharray="4 4"
-        />
-
-        {/* Original Unsimulated Baseline Curve (when What-If simulation is active) */}
-        {simActive && (
+        {simActive ? (
           <polyline
-            points={origPoints}
+            points={baselinePoints}
             fill="none"
             stroke="#B9C4C9"
             strokeWidth="1.8"
             strokeDasharray="5 4"
           />
-        )}
+        ) : null}
 
-        {/* Active 72h Forecast Curve */}
         <polyline
-          points={futPoints.join(' ')}
+          points={simActive ? simPoints : baselinePoints}
           fill="none"
           stroke="url(#trendLineGrad)"
           strokeWidth="2.8"
@@ -240,22 +236,20 @@ export function TrendChart72H({ selectedT, onSelectT, H0, TMIN, TMAX, station, s
           strokeLinecap="round"
         />
 
-        {/* Current Hour Marker ("Sekarang") */}
-        <line x1={X(H0)} x2={X(H0)} y1={pt} y2={pt + ih} stroke="#8DBEE8" strokeOpacity="0.5" />
+        <line x1={X(0)} x2={X(0)} y1={pt} y2={pt + ih} stroke="#8DBEE8" strokeOpacity="0.5" />
         <circle
-          cx={X(H0)}
-          cy={Y(series.forecast[nowIdx])}
+          cx={X(0)}
+          cy={Y(nowAqi)}
           r="5"
           fill="#8DBEE8"
           stroke="#192127"
           strokeWidth="2"
         />
 
-        {/* X-Axis Labels */}
-        {xAxisTicks.map(([tickT, label]) => (
+        {xAxisTicks.map(([tick, label]) => (
           <text
             key={label}
-            x={clamp(X(tickT), pl + 8, width - 18)}
+            x={clamp(X(tick), pl + 8, width - 18)}
             y={height - 8}
             textAnchor="middle"
             fontSize="10"
@@ -265,15 +259,14 @@ export function TrendChart72H({ selectedT, onSelectT, H0, TMIN, TMAX, station, s
           </text>
         ))}
 
-        {/* Scrubber Vertical Line & Floating Tooltip */}
         <line x1={selX} x2={selX} y1={pt} y2={pt + ih} stroke={selColor} strokeDasharray="3 3" />
         <circle cx={selX} cy={selY} r="8" fill={selColor} fillOpacity="0.25" />
         <circle cx={selX} cy={selY} r="4.5" fill={selColor} stroke="#fff" strokeWidth="1.5" />
 
         <rect
-          x={badgeX - 46}
+          x={badgeX - 58}
           y={badgeY}
-          width="92"
+          width="116"
           height="20"
           rx="6"
           fill="#12181C"
@@ -287,10 +280,10 @@ export function TrendChart72H({ selectedT, onSelectT, H0, TMIN, TMAX, station, s
           fontWeight="700"
           fill="#EEEBE3"
         >
-          {pad2(hod(selectedT))}:00 · AQI {selAqi}
+          {selectedPoint ? formatWibTime(selectedPoint.timestamp) : '--:--'} · AQI {selAqi}
+          {simActive ? ' (lokal)' : ''}
         </text>
       </svg>
     </div>
   );
 }
-

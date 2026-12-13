@@ -2,22 +2,21 @@ import React from 'react';
 import { Icon } from '../Icon';
 import * as mockForecastData from '../../data/mockForecastData';
 import type { ForecastDashboard } from '../../hooks/useForecastDashboard';
+import { formatWibDateTime } from '../../utils/time';
 
-const { CITY_NAMES, CITIES, clamp, computeFactors, computeStationAqi, levelColor, levelLabel, hod, pad2 } =
-  mockForecastData;
+const { CITY_NAMES, clamp, levelColor, levelLabel } = mockForecastData;
 
 type Props = { dashboard: ForecastDashboard };
 
 export function ComparisonTab({ dashboard }: Props) {
   const {
-    dayName, selectedT, stations, stationAqis, stationIdx, setStationIdx, sim, city,
-    handleCityChange, currentCalc, cityBase,
+    selectedTimestamp, selectedLead, stations, stationAqis, stationForecasts, stationIdx, setStationIdx,
+    city, handleCityChange, currentCalc, failures, cityRepresentatives, retry,
   } = dashboard;
 
   return (
     <main className="flex flex-col gap-3">
       <div className="grid grid-cols-1 lg:grid-cols-[1.2fr_1fr] gap-3">
-        {/* Peringkat Stasiun */}
         <section className="glass-panel rounded-[24px] p-4 sm:p-5">
           <div className="flex items-center gap-2.5 mb-3">
             <span className="w-8 h-8 rounded-[12px] border border-[#EDE8DC]/35 bg-[#EDE8DC]/10 text-[#EDE8DC] grid place-items-center shrink-0">
@@ -26,7 +25,7 @@ export function ComparisonTab({ dashboard }: Props) {
             <div>
               <h3 className="font-display text-[15px] font-extrabold leading-tight">Peringkat Stasiun</h3>
               <p className="text-xs text-[#9AA7AE]">
-                {dayName(selectedT)} {pad2(hod(selectedT))}.00 · urut dari tertinggi
+                {selectedTimestamp ? formatWibDateTime(selectedTimestamp) : '—'} · urut dari tertinggi
               </p>
             </div>
           </div>
@@ -63,7 +62,6 @@ export function ComparisonTab({ dashboard }: Props) {
           </div>
         </section>
 
-        {/* Antar Kota */}
         <section className="glass-panel rounded-[24px] p-4 sm:p-5">
           <div className="flex items-center gap-2.5 mb-3">
             <span className="w-8 h-8 rounded-[12px] border border-[#EDE8DC]/35 bg-[#EDE8DC]/10 text-[#EDE8DC] grid place-items-center shrink-0">
@@ -71,13 +69,16 @@ export function ComparisonTab({ dashboard }: Props) {
             </span>
             <div>
               <h3 className="font-display text-[15px] font-extrabold leading-tight">Antar Kota</h3>
-              <p className="text-xs text-[#9AA7AE]">AQI pada waktu terpilih di tiap kota</p>
+              <p className="text-xs text-[#9AA7AE]">
+                Rata-rata AQI stasiun tiap kota pada waktu terpilih
+              </p>
             </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {CITY_NAMES.map((cName) => {
-              const aqi = computeFactors(selectedT, sim, CITIES[cName].base).aqi;
+              const aqi = cityRepresentatives[cName];
+              const failed = failures.includes(cName);
               const active = cName === city;
               return (
                 <button
@@ -91,18 +92,27 @@ export function ComparisonTab({ dashboard }: Props) {
                   }`}
                 >
                   <span className="font-display text-xs font-bold text-[#9AA7AE]">{cName}</span>
-                  <b className="font-display text-[22px] font-bold" style={{ color: levelColor(aqi) }}>
-                    {aqi}
+                  <b className="font-display text-[22px] font-bold" style={{ color: aqi == null ? '#9AA7AE' : levelColor(aqi) }}>
+                    {aqi ?? '—'}
                   </b>
-                  <span className="text-xs font-semibold text-[#EEEBE3]">{levelLabel(aqi)}</span>
+                  <span className="text-xs font-semibold text-[#EEEBE3]">
+                    {aqi == null ? (failed ? 'gagal dimuat' : 'belum tersedia') : levelLabel(aqi)}
+                  </span>
                 </button>
               );
             })}
           </div>
+          {failures.length > 0 ? (
+            <p className="text-xs text-[#9AA7AE] mt-2">
+              {failures.join(', ')} gagal dimuat.{' '}
+              <button type="button" onClick={retry} className="underline font-bold text-[#EEEBE3] cursor-pointer">
+                Coba lagi
+              </button>
+            </p>
+          ) : null}
         </section>
       </div>
 
-      {/* Tabel Stasiun */}
       <section className="glass-panel rounded-[24px] p-4 sm:p-5">
         <div className="flex items-center gap-2.5 mb-3">
           <span className="w-8 h-8 rounded-[12px] border border-[#EDE8DC]/35 bg-[#EDE8DC]/10 text-[#EDE8DC] grid place-items-center shrink-0">
@@ -110,7 +120,9 @@ export function ComparisonTab({ dashboard }: Props) {
           </span>
           <div>
             <h3 className="font-display text-[15px] font-extrabold leading-tight">Tabel Stasiun</h3>
-            <p className="text-xs text-[#9AA7AE]">Polutan utama dan tren 24 jam ke depan</p>
+            <p className="text-xs text-[#9AA7AE]">
+              Kolom polutan · Simulasi lokal. Tren dari titik per jam backend mulai waktu terpilih.
+            </p>
           </div>
         </div>
 
@@ -135,10 +147,15 @@ export function ComparisonTab({ dashboard }: Props) {
                 const pm25 = (aqi * 0.45).toFixed(1);
                 const pm10 = (aqi * 0.72 * 0.8).toFixed(1);
                 const no2 = (aqi * 0.4 * (0.6 + 0.8 * w.traf) * 0.6).toFixed(1);
-                const sparkPoints = Array.from({ length: 25 }, (_, j) => {
-                  const v = computeStationAqi(st, selectedT + j, sim, cityBase);
-                  return `${(j * 2.4).toFixed(1)},${(22 - (clamp(v, 0, 200) / 200) * 20).toFixed(1)}`;
-                }).join(' ');
+                const sparkValues = (stationForecasts[idx]?.points ?? [])
+                  .slice(selectedLead, selectedLead + 24)
+                  .map((point) => point.aqi);
+                const sparkPoints =
+                  sparkValues.length >= 2
+                    ? sparkValues
+                        .map((v, j) => `${(j * 2.4).toFixed(1)},${(22 - (clamp(v, 0, 200) / 200) * 20).toFixed(1)}`)
+                        .join(' ')
+                    : null;
 
                 return (
                   <tr
@@ -157,15 +174,19 @@ export function ComparisonTab({ dashboard }: Props) {
                     <td className="py-2.5 px-2 font-display">{pm10}</td>
                     <td className="py-2.5 px-2 font-display">{no2}</td>
                     <td className="py-2.5 px-2">
-                      <svg width="62" height="24" viewBox="0 0 62 24" aria-hidden="true">
-                        <polyline
-                          points={sparkPoints}
-                          fill="none"
-                          stroke={color}
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                        />
-                      </svg>
+                      {sparkPoints ? (
+                        <svg width="62" height="24" viewBox="0 0 62 24" aria-hidden="true">
+                          <polyline
+                            points={sparkPoints}
+                            fill="none"
+                            stroke={color}
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                      ) : (
+                        '—'
+                      )}
                     </td>
                   </tr>
                 );

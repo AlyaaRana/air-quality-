@@ -1,20 +1,11 @@
 import type { AirQualityMetric, CityName } from './forecastTypes';
 
 /* ============================================================================
-   BACKEND REPLACEMENT NOTE
-   File ini adalah sumber data DUMMY/SIMULASI untuk seluruh tampilan prakiraan.
-
-   Ganti atau sambungkan di urutan berikut:
-   1. CITIES / kota & stasiun: ambil dari endpoint master kota/stasiun backend.
-   2. computeWeather / computeFactors / computeStationAqi: ganti hasil perhitungan
-      frontend dengan ForecastResponse.points dari GET /api/forecast.
-   3. computePollutants: ganti dengan pm25, pm10, o3, no2, so2, dan co dari backend.
-   4. PROFILES dan rekomendasi: tetap boleh lokal, tetapi offset sensitifitas idealnya
-      berasal dari aturan backend sesuai kebutuhan produk.
-   5. TIPS dapat dipindah ke backend/CMS atau tetap sebagai konten edukasi statis.
-
-   Kontrak API: lihat src/features/air-quality-forecast/services/forecastApi.ts
-   dan src/features/air-quality-forecast/data/forecastTypes.ts
+   LOCAL SIMULATION NOTE
+   AQI dashboard kini berasal dari backend (lihat hooks/useCityForecasts.ts).
+   File ini hanya menyimpan koordinat tampilan peta (u/v/sub), offset lokal,
+   dan engine simulasi cuaca/what-if lokal yang selalu dilabeli "Simulasi lokal".
+   Nama stasiun Semarang mengikuti backend/app/data/catalog.py.
    ============================================================================
 
    1. CONSTANTS, ISPU STANDARD & CITY DATA MODEL
@@ -24,11 +15,11 @@ export const CITIES = {
   Semarang: {
     base: 66,
     stations: [
-      { name: 'Pantai Marina', u: 0.30, v: 0.24, o: -24, sub: 'Kawasan pesisir & wisata Marina' },
-      { name: 'Kota Lama', u: 0.52, v: 0.22, o: 4, sub: 'Kawasan cagar budaya Kota Lama' },
-      { name: 'Tugu Muda', u: 0.27, v: 0.55, o: 16, sub: 'Simpul lalu lintas pusat kota' },
       { name: 'Simpang Lima', u: 0.55, v: 0.52, o: 12, sub: 'Pusat Kota & Alun-Alun Semarang' },
       { name: 'Tembalang', u: 0.70, v: 0.80, o: -30, sub: 'Kawasan kampus & permukiman' },
+      { name: 'BSB', u: 0.22, v: 0.42, o: -18, sub: 'Kawasan BSB, Semarang barat' },
+      { name: 'Ngaliyan', u: 0.34, v: 0.30, o: -8, sub: 'Kawasan Ngaliyan, Semarang barat' },
+      { name: 'Banyumanik', u: 0.58, v: 0.86, o: -26, sub: 'Kawasan Banyumanik, Semarang selatan' },
     ],
   },
   Jakarta: {
@@ -149,7 +140,6 @@ export const levelLabel = (aqi) =>
 export const hod = (t) => ((t % 24) + 24) % 24;
 export const dayIndex = (t) => Math.floor(t / 24) + 1;
 export const periodName = (k) => (k >= 5 && k < 11 ? 'Pagi' : k >= 11 && k < 15 ? 'Siang' : k >= 15 && k < 19 ? 'Sore' : 'Malam');
-export const dayRelativeLabel = (t) => ['Kemarin', 'Hari ini', 'Besok', 'Lusa', '3 hari lagi'][dayIndex(t)] || '';
 
 export const sinCycle = (k) => Math.sin(((k - 9) / 24) * 2 * Math.PI);
 
@@ -197,8 +187,6 @@ export function computeStationAqi(station, t, sim, cityBase) {
   );
 }
 
-export const computeUncertainty = (t, H0, w) => Math.round(4 + Math.max(0, t - H0) * 0.22 + w.rain * 6);
-export const computeConfidence = (t, H0, w) => clamp(Math.round(95 - Math.max(0, t - H0) * 0.18 - w.rain * 6), 70, 96);
 
 export function computePollutants(aqi, w): AirQualityMetric[] {
   const k = w.k;

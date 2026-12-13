@@ -14,6 +14,7 @@ dummy sintetis. Jangan menghapus flag tersebut.
 | Kunci keputusan | `selection.json` | ya | Notebook `ai/AQI.ipynb` bagian 4 (validasi 2025) |
 | Baris uji mentah | `uji_mentah_simulasi.csv` | tidak | Notebook bagian 5; jika tidak ada, refit menjalankan ulang backtest uji |
 | Ekspor CSV | `prediksi_ispu_simulasi.csv`, `evaluasi_simulasi.csv` | hanya untuk jalur importer | Notebook bagian 5 |
+| Koefisien OLS | `koefisien_simulasi.json` | tidak | Dihasilkan `ispu.refit` saat pemenang `regression`; diteruskan ke importer via `--features` |
 
 Aturan data yang harus dipenuhi `read_daily`:
 
@@ -64,9 +65,31 @@ Alur:
    kode `2` dan tidak menulis apa pun.
 4. `forecast_latest` melatih ulang pemenang per daerah melalui data terakhir.
 5. `prediksi_ispu_simulasi.csv` dan `evaluasi_simulasi.csv` ditulis atomik ke
-   `ai/outputs/`.
+   `ai/outputs/`. Bila pemenang adalah `regression`, refit juga menulis
+   `koefisien_simulasi.json` secara atomik.
 6. `backend/scripts/import_model_snapshot.py` membangun dan memvalidasi snapshot,
-   lalu menggantinya secara atomik.
+   lalu menggantinya secara atomik. Blok `periods` disalin dari `selection.json`;
+   blok `features` disematkan dari `koefisien_simulasi.json`.
+
+Bentuk `koefisien_simulasi.json`:
+
+```json
+{
+  "configuration": "regression",
+  "featureNames": ["lag_0", "lag_1", "lag_2", "same_weekday", "rolling_7",
+                   "weekday_1", "weekday_2", "weekday_3", "weekday_4", "weekday_5", "weekday_6"],
+  "byRegion": {
+    "Simpang Lima": {
+      "1": {"intercept": 0.0, "coefficients": [0.0, "…"]},
+      "2": {"intercept": 0.0, "coefficients": [0.0, "…"]},
+      "3": {"intercept": 0.0, "coefficients": [0.0, "…"]}
+    }
+  }
+}
+```
+
+Ini koefisien OLS mentah per daerah/horizon, bukan SHAP. `--dry-run` tidak
+menulis berkas koefisien maupun CSV.
 
 Opsi:
 
@@ -88,8 +111,12 @@ cd backend
   --predictions ../ai/outputs/prediksi_ispu_simulasi.csv \
   --evaluation ../ai/outputs/evaluasi_simulasi.csv \
   --selection ../ai/outputs/selection.json \
+  --features ../ai/outputs/koefisien_simulasi.json \
   --out app/data/model_snapshot/snapshot.json
 ```
+
+`--features` opsional; tanpa berkas itu snapshot tetap valid tetapi
+`/api/model/features` mengembalikan `coefficients_not_exported`.
 
 Catatan: importer memakai metrik validasi dari `evaluasi_simulasi.csv` bila ada.
 Jika tidak ada (misalnya refit dari kunci tanpa audit validasi), nilai diambil
