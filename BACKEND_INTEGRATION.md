@@ -19,12 +19,15 @@ ketentuan produksi.
 
 ### Backend
 
-Backend belum dipanggil oleh dashboard. Implementasi backend yang direkomendasikan
-adalah FastAPI, PostgreSQL/TimescaleDB, Redis cache, scheduler, serta model ML
-seperti XGBoost atau LightGBM.
+Backend FastAPI sudah tersedia di `backend/` dan menyajikan
+`GET /api/forecast`, `GET /api/cities`, dan `GET /api/stations`. Dashboard belum
+memanggilnya. Stasiun Semarang memakai snapshot model AI (regresi OLS harian),
+sedangkan kota lain masih memakai generator sintetis. PostgreSQL/TimescaleDB,
+Redis, scheduler, dan endpoint model belum diimplementasikan.
 
-Semua angka dummy saat ini hanya untuk demonstrasi UI. Angka tersebut tidak boleh
-dianggap sebagai hasil pengukuran atau prediksi model nyata.
+Semua angka yang disajikan saat ini bersifat simulasi. Snapshot model dilatih
+dengan data sintetis dan tidak boleh dianggap sebagai pengukuran atau prakiraan
+kualitas udara nyata.
 
 ---
 
@@ -224,15 +227,53 @@ Lokasi tipe:
   "city": "Semarang",
   "station": "Simpang Lima",
   "horizonHours": 72,
-  "generatedAt": "2026-12-11T15:57:47+07:00",
-  "model": "lightgbm-aqi-v1",
+  "generatedAt": "2026-12-13T09:00:00+07:00",
+  "model": "ols-regression-v1",
+  "source": "model-snapshot",
+  "simulated": true,
+  "originDate": "2026-12-10",
+  "modelGeneratedAt": "2026-12-13T00:00:00+07:00",
+  "stale": false,
+  "daily": [
+    {
+      "date": "2026-12-11",
+      "horizon": 1,
+      "aqi": 101,
+      "raw": 100.631435,
+      "category": "Tidak Sehat",
+      "confidence": 87,
+      "lowerBound": 84,
+      "upperBound": 117
+    },
+    {
+      "date": "2026-12-12",
+      "horizon": 2,
+      "aqi": 97,
+      "raw": 97.425868,
+      "category": "Sedang",
+      "confidence": 85,
+      "lowerBound": 78,
+      "upperBound": 117
+    },
+    {
+      "date": "2026-12-13",
+      "horizon": 3,
+      "aqi": 87,
+      "raw": 87.371102,
+      "category": "Sedang",
+      "confidence": 85,
+      "lowerBound": 67,
+      "upperBound": 108
+    }
+  ],
   "points": [
     {
-      "timestamp": "2026-12-11T16:00:00+07:00",
-      "aqi": 68,
-      "confidence": 91,
-      "lowerBound": 61,
-      "upperBound": 75
+      "timestamp": "2026-12-13T10:00:00+07:00",
+      "aqi": 88,
+      "confidence": 85,
+      "lowerBound": 67,
+      "upperBound": 108,
+      "derived": true
     }
   ]
 }
@@ -243,11 +284,29 @@ Aturan response:
 - `city`, `station`, `generatedAt`, dan `model` bertipe string yang valid.
 - `horizonHours` bertipe number.
 - `points` berupa array dan tidak boleh kosong untuk prakiraan tersedia.
-- `timestamp` memakai format ISO 8601.
+- `timestamp` memakai format ISO 8601 dengan offset `+07:00`.
 - `aqi`, `confidence`, `lowerBound`, dan `upperBound` bertipe number.
 - Titik harus berurutan dari waktu terdekat ke terjauh.
 - Selang waktu antar titik idealnya satu jam.
 - Nilai AQI tidak boleh dikirim sebagai string.
+
+Field tambahan untuk data model:
+
+| Field | Tipe | Arti |
+|---|---|---|
+| `source` | `"model-snapshot"` / `"synthetic"` | Asal data per response |
+| `simulated` | boolean | Selalu `true` saat ini (data sintetis) |
+| `originDate` | string tanggal / null | Hari observasi terakhir yang dipakai model |
+| `modelGeneratedAt` | ISO 8601 / null | Waktu snapshot model dibuat |
+| `stale` | boolean | Snapshot melewati masa berlaku; tetap disajikan dengan flag |
+| `daily` | array | Output harian otoritatif model (H+1…H+3), bisa kosong untuk sintetis |
+| `daily[].raw` | number | Prediksi mentah sebelum pembulatan tampilan |
+| `daily[].category` | string | Kategori ISPU hasil pembulatan |
+| `points[].derived` | boolean | `true` = interpolasi dari `daily`, bukan prediksi per jam |
+
+Catatan cakupan: hanya lima stasiun Semarang (`simpang-lima`, `tembalang`, `bsb`,
+`ngaliyan`, `banyumanik`) yang memakai snapshot. Jakarta, Bandung, Surabaya, dan
+Yogyakarta tetap sintetis dan harus dilabeli demikian di UI.
 
 Catatan: response saat ini belum memiliki PM2.5, PM10, cuaca, atau faktor SHAP.
 Penambahan field harus didaftarkan dan divalidasi di `forecastTypes.ts`.
@@ -255,6 +314,10 @@ Penambahan field harus didaftarkan dan divalidasi di `forecastTypes.ts`.
 ---
 
 ## 7. Endpoint Tambahan yang Direkomendasikan
+
+Status: **belum tersedia** (Phase C). Endpoint di bawah ini masih rencana dan
+belum diimplementasikan di `backend/`. Jangan mengandalkannya saat integrasi
+dashboard tahap ini.
 
 ### Master Kota
 
@@ -434,6 +497,28 @@ agar dapat diaudit.
 Backend dapat menggunakan model machine learning atau time-series untuk
 memproses data kualitas udara dan cuaca menjadi perkiraan AQI 24, 48, dan 72 jam.
 
+### Implementasi saat ini
+
+Model tim AI di `ai/AQI.ipynb` memilih konfigurasi `regression` (regresi linear
+OLS) dari 21 kandidat pada validasi 2025. Model memakai fitur univariat per
+daerah (ISPU saat ini, lag 1/2/7, rata-rata bergerak 7 hari, dan hari dalam
+minggu) dan memprediksi ISPU harian H+1…H+3 untuk lima daerah Semarang.
+
+- Data latih: sintetis (`simulasi: true`), bukan pengukuran nyata.
+- Snapshot: `backend/app/data/model_snapshot/snapshot.json`, origin 2026-12-10.
+- MAE uji 14,95 dan RMSE 18,78 (regresi) versus MAE Naive 17,59.
+- `confidence` dihitung heuristik dari MAE per daerah/horizon, dibatasi 60–90.
+- Batas bawah/atas memakai ±RMSE per horizon (sekitar 1σ), bukan interval
+  terkalibrasi.
+- Titik per jam adalah interpolasi linear dari nilai harian pada pukul 12:00 WIB
+  dan ditandai `derived: true`; tidak ada pola harian buatan.
+- Tidak ada SHAP. Rencana Phase C menampilkan koefisien regresi sebagai
+  "fitur paling berpengaruh", bukan nilai SHAP.
+
+Snapshot ini kedaluwarsa setelah 2026-12-13 dan akan ditandai `stale: true`
+mulai 2026-12-14. Pipeline refit Phase B akan menggantinya dengan ekspor nyata
+dari tim AI.
+
 Secara ringkas:
 
 ```text
@@ -443,7 +528,7 @@ Data historis AQI + data cuaca
     -> dikirim melalui GET /api/forecast
 ```
 
-Contoh model awal yang dapat dipilih tim AI:
+Opsi model jangka panjang bila data observasi nyata sudah tersedia:
 
 - LightGBM atau XGB untuk data tabular
 - Model time-series untuk pola per jam
@@ -492,8 +577,8 @@ Contoh error:
 ```json
 {
   "error": {
-    "code": "FORECAST_NOT_FOUND",
-    "message": "Prakiraan untuk stasiun tersebut belum tersedia"
+    "code": "MODEL_UNAVAILABLE",
+    "message": "Snapshot model prakiraan tidak tersedia."
   }
 }
 ```
@@ -598,16 +683,16 @@ Checklist manual:
 
 ### Backend
 
-- [ ] Buat endpoint `/api/forecast`
-- [ ] Buat endpoint kota/stasiun
-- [ ] Buat endpoint model/evaluasi
+- [x] Buat endpoint `/api/forecast`
+- [x] Buat endpoint kota/stasiun
+- [ ] Buat endpoint model/evaluasi (Phase C)
 - [ ] Siapkan schema database
 - [ ] Siapkan ingest sensor/cuaca
 - [ ] Siapkan scheduler retraining/inference
 - [ ] Siapkan Redis cache
-- [ ] Siapkan validasi dan error response
-- [ ] Siapkan CORS
-- [ ] Siapkan dokumentasi OpenAPI/Swagger
+- [x] Siapkan validasi dan error response
+- [x] Siapkan CORS
+- [x] Siapkan dokumentasi OpenAPI/Swagger
 - [ ] Siapkan monitoring/logging
 
 ### Production
@@ -626,8 +711,10 @@ Checklist manual:
 
 ## 18. Kesimpulan
 
-Frontend sudah siap secara struktur, build, dan kontrak API awal. Komponen
-utama serta lokasi pengganti data dummy sudah terdokumentasi. Langkah berikutnya
-adalah membuat backend FastAPI sesuai kontrak, mengisi endpoint forecast,
-menghubungkan hook dashboard, lalu mengganti grafik, peta, tabel, heatmap,
-dan tab model dari dummy ke hasil backend nyata.
+Frontend sudah siap secara struktur, build, dan kontrak API awal. Backend FastAPI
+untuk `/api/forecast`, `/api/cities`, dan `/api/stations` sudah tersedia, dengan
+lima stasiun Semarang memakai snapshot model AI dan kota lain masih sintetis.
+Langkah berikutnya: mengekstrak paket model dan pipeline refit (Phase B),
+menambahkan endpoint model/evaluasi (Phase C), menghubungkan
+`useForecastDashboard` ke API, lalu mengganti grafik, peta, tabel, heatmap, dan
+tab model dari dummy ke data backend dengan label simulasi yang jelas.

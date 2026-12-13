@@ -1,3 +1,7 @@
+from app.data import catalog
+from app.data.model_store import REGION_STATION_IDS
+
+
 def test_lists_cities(client):
     response = client.get("/api/cities")
 
@@ -35,6 +39,12 @@ def test_semarang_stations_match_model_regions(client):
     assert "pantai-marina" not in station_ids
     assert "kota-lama" not in station_ids
     assert "tugu-muda" not in station_ids
+
+
+def test_catalog_semarang_matches_snapshot_stations():
+    station_ids = {station.id for station in catalog.list_stations("semarang")}
+
+    assert station_ids == set(REGION_STATION_IDS.values())
 
 
 def test_lists_stations_by_city_name(client):

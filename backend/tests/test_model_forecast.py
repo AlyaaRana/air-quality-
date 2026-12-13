@@ -151,6 +151,28 @@ def test_strict_mode_returns_503_over_http(tmp_path):
     assert response.json()["error"]["code"] == "MODEL_UNAVAILABLE"
 
 
+def test_strict_mode_does_not_affect_non_model_cities(tmp_path):
+    response = make_service(snapshot_path=tmp_path / "missing.json", strict=True).get_forecast(
+        "Jakarta",
+        "Ancol",
+        24,
+        now=NOW,
+    )
+
+    assert response.source == "synthetic"
+
+
+def test_relative_snapshot_path_resolves_against_backend_root():
+    response = make_service(snapshot_path="app/data/model_snapshot/snapshot.json").get_forecast(
+        "Semarang",
+        "Simpang Lima",
+        24,
+        now=NOW,
+    )
+
+    assert response.source == "model-snapshot"
+
+
 def test_http_forecast_serves_model_snapshot(client):
     response = client.get(
         "/api/forecast",

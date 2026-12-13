@@ -25,5 +25,6 @@ pada 2026-12-13.
 
 ## Mengganti dengan ekspor nyata
 
-Ekspor ulang dari notebook (atau pipeline Phase B) dengan Excel terbaru, lalu
-ganti file ini dan snapshot backend. Lihat `.agents/plan1-2026-12-13.md` Phase B.
+Ekspor ulang dari notebook (atau pipeline refit Phase B) dengan Excel terbaru,
+lalu ganti file ini dan snapshot backend. Lihat Phase B pada
+`.agents/plan1-2026-12-13.md`.

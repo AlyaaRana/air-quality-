@@ -1,3 +1,4 @@
+import csv
 import json
 import os
 from pathlib import Path
@@ -170,3 +171,39 @@ def test_get_snapshot_reloads_when_file_changes(tmp_path, payload):
     os.utime(path, None)
     second = model_store.get_snapshot(path)
     assert second.family == "Regresi linear (diperbarui)"
+
+
+def test_fingerprint_is_stable_and_content_sensitive(tmp_path, payload):
+    path = _write(tmp_path, payload)
+    first = load_snapshot(path).fingerprint
+    second = load_snapshot(path).fingerprint
+
+    assert first == second
+    assert len(first) == 12
+
+    payload["family"] = "Regresi linear (berubah)"
+    changed = load_snapshot(_write(tmp_path, payload)).fingerprint
+    assert changed != first
+
+
+SEED_CSV = Path(__file__).resolve().parents[2] / "ai" / "outputs" / "prediksi_ispu_simulasi.csv"
+
+
+@pytest.mark.skipif(not SEED_CSV.exists(), reason="seed CSV tidak tersedia")
+def test_seed_csv_matches_snapshot():
+    snapshot = load_snapshot()
+    by_region = {station.region: station for station in snapshot.stations.values()}
+
+    with SEED_CSV.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+
+    assert len(rows) == 15
+    for row in rows:
+        station = by_region[row["daerah"]]
+        prediction = next(
+            prediction for prediction in station.predictions if prediction.horizon == int(row["horizon"])
+        )
+        assert prediction.target_date.isoformat() == row["tanggal_target"]
+        assert prediction.raw == pytest.approx(float(row["prediksi_mentah"]))
+        assert prediction.ispu == int(row["ispu"])
+        assert prediction.category == row["kategori"]
