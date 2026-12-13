@@ -26,5 +26,5 @@ pada 2026-12-13.
 ## Mengganti dengan ekspor nyata
 
 Ekspor ulang dari notebook (atau pipeline refit Phase B) dengan Excel terbaru,
-lalu ganti file ini dan snapshot backend. Lihat Phase B pada
-`.agents/plan1-2026-12-13.md`.
+lalu ganti file ini dan snapshot backend. Runbook ada di `ai/REFIT.md`; rencana
+lengkap ada di `.agents/plan2-2026-12-13.md`.

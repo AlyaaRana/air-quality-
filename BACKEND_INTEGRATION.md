@@ -516,8 +516,9 @@ minggu) dan memprediksi ISPU harian H+1…H+3 untuk lima daerah Semarang.
   "fitur paling berpengaruh", bukan nilai SHAP.
 
 Snapshot ini kedaluwarsa setelah 2026-12-13 dan akan ditandai `stale: true`
-mulai 2026-12-14. Pipeline refit Phase B akan menggantinya dengan ekspor nyata
-dari tim AI.
+mulai 2026-12-14. Pipeline refit Phase B sudah tersedia (lihat `ai/REFIT.md`);
+snapshot akan diganti setelah Excel riwayat dan `selection.json` dari tim AI
+tersedia.
 
 Secara ringkas:
 
@@ -714,7 +715,9 @@ Checklist manual:
 Frontend sudah siap secara struktur, build, dan kontrak API awal. Backend FastAPI
 untuk `/api/forecast`, `/api/cities`, dan `/api/stations` sudah tersedia, dengan
 lima stasiun Semarang memakai snapshot model AI dan kota lain masih sintetis.
-Langkah berikutnya: mengekstrak paket model dan pipeline refit (Phase B),
-menambahkan endpoint model/evaluasi (Phase C), menghubungkan
-`useForecastDashboard` ke API, lalu mengganti grafik, peta, tabel, heatmap, dan
-tab model dari dummy ke data backend dengan label simulasi yang jelas.
+Phase B (paket `ai/ispu`, CLI refit, dan importer snapshot) sudah selesai dan
+teruji dengan fixture; menjalankan refit nyata tinggal menunggu artefak dari tim
+AI. Langkah berikutnya: menambahkan endpoint model/evaluasi (Phase C),
+menghubungkan `useForecastDashboard` ke API, lalu mengganti grafik, peta, tabel,
+heatmap, dan tab model dari dummy ke data backend dengan label simulasi yang
+jelas.

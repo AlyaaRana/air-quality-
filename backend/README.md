@@ -80,8 +80,9 @@ origin `2026-12-10` and targets `2026-12-11`…`2026-12-13`.
 - `stale` becomes `true` after the last target date plus
   `MODEL_STALE_GRACE_DAYS`. Stale data is still served, never silently replaced.
 
-The seed is **stale from 2026-12-14**. Phase B replaces it with a reproducible
-offline refit; until then, treat the responses as a labelled demo.
+The seed is **stale from 2026-12-14**. Phase B's refresh pipeline is implemented
+and tested with fixtures, but the real refit is blocked on the Excel history and
+`selection.json`; until those arrive, treat responses as a labelled demo.
 
 ### Configuration
 
@@ -93,10 +94,41 @@ offline refit; until then, treat the responses as a labelled demo.
 
 ### Refreshing the snapshot
 
-Generate a new normalized snapshot (Phase B `ai.refit`), validate it, and replace
-`app/data/model_snapshot/snapshot.json` atomically. The loader caches by path,
-mtime, and size; API cache keys include the snapshot fingerprint, so a replaced
-file is served on the next request.
+Two offline paths produce the same normalized snapshot; neither runs inside the
+API process and neither installs ML packages into the backend image.
+
+1. **CSV export (stdlib).** Validate the notebook's `prediksi_ispu_simulasi.csv`,
+   `evaluasi_simulasi.csv`, and `selection.json`, then replace the snapshot
+   atomically:
+
+   ```bash
+   cd backend
+   .venv/bin/python -m scripts.import_model_snapshot \
+     --predictions ../ai/outputs/prediksi_ispu_simulasi.csv \
+     --evaluation ../ai/outputs/evaluasi_simulasi.csv \
+     --selection ../ai/outputs/selection.json \
+     --out app/data/model_snapshot/snapshot.json
+   ```
+
+2. **Refit from Excel (separate `ai/.venv`).** Rebuild predictions and evaluation
+   from the history workbook and the locked `selection.json`, then call the same
+   importer:
+
+   ```bash
+   cd ai
+   .venv/bin/python -m ispu.refit \
+     --history data/ISPU.xlsx \
+     --selection outputs/selection.json \
+     --test-raw outputs/uji_mentah_simulasi.csv \
+     --out ../backend/app/data/model_snapshot/snapshot.json
+   ```
+
+Both paths fail closed: the previous snapshot is untouched on any validation
+error. `python -m scripts.check_snapshot` exits non-zero when the snapshot is
+stale or invalid, and `.github/workflows/refit-model.yml` runs the refit manually
+via `workflow_dispatch` once artifacts exist. See `ai/REFIT.md` for the runbook.
+The loader caches by path, mtime, and size; API cache keys include the snapshot
+fingerprint, so a replaced file is served on the next request.
 
 ## Errors
 
@@ -140,13 +172,15 @@ app/
   services/forecast_service.py   Model-vs-synthetic routing, staleness
   services/model_forecast.py     Daily snapshot → hourly derived points
   api/                    Routers
+scripts/                  Snapshot import + freshness checks (stdlib only)
 tests/                    Contract and snapshot tests
 ```
 
 ## Next milestones
 
-1. Phase B: extract `ai/ispu`, add `ai/refit.py`, replace the seed snapshot with
-   a reproducible daily refit and real exports from the AI team.
+1. Phase B: pipeline is implemented (`ai/ispu`, `ai.refit`, importer, manual
+   workflow). Blocked on the AI team's Excel history + `selection.json` for the
+   first real refit.
 2. Phase C: `/api/model/summary|accuracy|features` (OLS coefficients, not SHAP),
    then wire the dashboard to the API.
 3. TimescaleDB schema + Alembic migrations, ingestion behind a scheduler.

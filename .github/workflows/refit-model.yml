@@ -1,0 +1,62 @@
+name: refit-model
+
+on:
+  workflow_dispatch:
+    inputs:
+      history:
+        description: Path to the ISPU Excel inside the repository
+        default: ai/data/ISPU.xlsx
+        required: true
+      selection:
+        description: Path to the locked selection.json
+        default: ai/outputs/selection.json
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  refit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install packages
+        run: pip install -e "./ai[dev]" -e "./backend[dev]"
+
+      - name: Require artifacts
+        run: |
+          test -f "${{ inputs.history }}" || { echo "::error::History workbook missing: ${{ inputs.history }}"; exit 1; }
+          test -f "${{ inputs.selection }}" || { echo "::error::Selection lock missing: ${{ inputs.selection }}"; exit 1; }
+          test -f ai/outputs/uji_mentah_simulasi.csv || { echo "::error::Cached test raw missing: ai/outputs/uji_mentah_simulasi.csv"; exit 1; }
+
+      - name: Verify backend suite
+        working-directory: backend
+        run: python -m pytest -q
+
+      - name: Refit
+        working-directory: ai
+        run: |
+          python -m ispu.refit \
+            --history "${{ github.workspace }}/${{ inputs.history }}" \
+            --selection "${{ github.workspace }}/${{ inputs.selection }}" \
+            --test-raw outputs/uji_mentah_simulasi.csv \
+            --out ../backend/app/data/model_snapshot/snapshot.json
+
+      - name: Check freshness
+        working-directory: backend
+        continue-on-error: true
+        run: python -m scripts.check_snapshot --snapshot app/data/model_snapshot/snapshot.json
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: model-snapshot
+          path: |
+            backend/app/data/model_snapshot/snapshot.json
+            ai/outputs/prediksi_ispu_simulasi.csv
+            ai/outputs/evaluasi_simulasi.csv
