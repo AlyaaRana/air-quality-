@@ -8,4 +8,9 @@ from ..services.forecast_service import ForecastService
 @lru_cache
 def get_forecast_service() -> ForecastService:
     settings = get_settings()
-    return ForecastService(InMemoryTTLCache(settings.cache_ttl_seconds))
+    return ForecastService(
+        InMemoryTTLCache(settings.cache_ttl_seconds),
+        snapshot_path=settings.model_snapshot_path or None,
+        strict=settings.model_strict,
+        stale_grace_days=settings.model_stale_grace_days,
+    )

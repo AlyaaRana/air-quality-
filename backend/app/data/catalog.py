@@ -74,11 +74,11 @@ _CITIES: tuple[City, ...] = (
         110.4203,
         66,
         (
-            ("pantai-marina", "Pantai Marina", -6.9459, 110.3917, -24),
-            ("kota-lama", "Kota Lama", -6.9683, 110.4279, 4),
-            ("tugu-muda", "Tugu Muda", -6.9837, 110.4090, 16),
             ("simpang-lima", "Simpang Lima", -6.9932, 110.4203, 12),
             ("tembalang", "Tembalang", -7.0554, 110.4390, -30),
+            ("bsb", "BSB", -7.0060, 110.3360, -18),
+            ("ngaliyan", "Ngaliyan", -6.9930, 110.3480, -8),
+            ("banyumanik", "Banyumanik", -7.0660, 110.4180, -26),
         ),
     ),
     _city(

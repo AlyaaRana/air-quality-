@@ -85,5 +85,7 @@ def build_forecast(
         horizon_hours=horizon_hours,
         generated_at=now,
         model=MODEL_NAME,
+        source="synthetic",
+        simulated=True,
         points=points,
     )

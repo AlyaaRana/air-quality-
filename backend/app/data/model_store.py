@@ -7,6 +7,7 @@ numpy/pandas/statsmodels/scikit-learn.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from dataclasses import dataclass
@@ -76,6 +77,7 @@ class ModelSnapshot:
     metrics: SnapshotMetrics
     stations: dict[str, StationModel]
     path: Path
+    fingerprint: str
 
     def has_station(self, station_id: str) -> bool:
         return station_id in self.stations
@@ -316,6 +318,7 @@ def load_snapshot(path: Path | str = SNAPSHOT_PATH) -> ModelSnapshot:
         metrics=metrics,
         stations=stations,
         path=snapshot_path,
+        fingerprint=hashlib.sha256(raw_text.encode("utf-8")).hexdigest()[:12],
     )
 
 

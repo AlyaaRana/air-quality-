@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173"
     cache_ttl_seconds: int = 300
 
+    # AI model snapshot (empty path uses the packaged seed snapshot).
+    model_snapshot_path: str = ""
+    model_strict: bool = False
+    model_stale_grace_days: int = 0
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]

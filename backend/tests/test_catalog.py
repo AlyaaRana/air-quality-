@@ -26,6 +26,17 @@ def test_lists_stations_by_city_slug(client):
     }
 
 
+def test_semarang_stations_match_model_regions(client):
+    response = client.get("/api/stations", params={"city": "semarang"})
+
+    assert response.status_code == 200
+    station_ids = {station["id"] for station in response.json()}
+    assert station_ids == {"simpang-lima", "tembalang", "bsb", "ngaliyan", "banyumanik"}
+    assert "pantai-marina" not in station_ids
+    assert "kota-lama" not in station_ids
+    assert "tugu-muda" not in station_ids
+
+
 def test_lists_stations_by_city_name(client):
     response = client.get("/api/stations", params={"city": "Semarang"})
 

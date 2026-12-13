@@ -2,9 +2,11 @@ from datetime import datetime, timedelta
 
 FORECAST_URL = "/api/forecast"
 
+# Jakarta is not covered by the AI model snapshot, so it exercises the
+# synthetic path. Model-backed responses are covered in test_model_forecast.py.
 DEFAULT_PARAMS = {
-    "city": "Semarang",
-    "station": "Simpang Lima",
+    "city": "Jakarta",
+    "station": "Ancol",
     "horizonHours": 72,
 }
 
@@ -14,16 +16,22 @@ def get_forecast(client, **overrides):
     return client.get(FORECAST_URL, params=params)
 
 
-def test_forecast_matches_frontend_contract(client):
+def test_synthetic_forecast_matches_frontend_contract(client):
     response = get_forecast(client)
 
     assert response.status_code == 200
     body = response.json()
 
-    assert body["city"] == "Semarang"
-    assert body["station"] == "Simpang Lima"
+    assert body["city"] == "Jakarta"
+    assert body["station"] == "Ancol"
     assert body["horizonHours"] == 72
     assert body["model"] == "synthetic-aqi-v1"
+    assert body["source"] == "synthetic"
+    assert body["simulated"] is True
+    assert body["originDate"] is None
+    assert body["modelGeneratedAt"] is None
+    assert body["stale"] is False
+    assert body["daily"] == []
     assert isinstance(body["points"], list)
     assert len(body["points"]) == 72
 
@@ -32,7 +40,15 @@ def test_forecast_matches_frontend_contract(client):
 
     previous_timestamp = None
     for point in body["points"]:
-        assert set(point) == {"timestamp", "aqi", "confidence", "lowerBound", "upperBound"}
+        assert set(point) == {
+            "timestamp",
+            "aqi",
+            "confidence",
+            "lowerBound",
+            "upperBound",
+            "derived",
+        }
+        assert point["derived"] is False
 
         timestamp = datetime.fromisoformat(point["timestamp"])
         assert timestamp.utcoffset() == timedelta(hours=7)
@@ -59,6 +75,7 @@ def test_accepts_ids_as_well_as_names(client):
     body = response.json()
     assert body["city"] == "Semarang"
     assert body["station"] == "Simpang Lima"
+    assert body["source"] == "model-snapshot"
 
 
 def test_series_is_deterministic(client):
@@ -82,7 +99,7 @@ def test_rejects_non_numeric_horizon(client):
 
 
 def test_rejects_missing_parameters(client):
-    response = client.get(FORECAST_URL, params={"city": "Semarang", "station": "Simpang Lima"})
+    response = client.get(FORECAST_URL, params={"city": "Jakarta", "station": "Ancol"})
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_REQUEST"

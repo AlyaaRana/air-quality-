@@ -39,6 +39,12 @@ class NotFoundError(AppError):
     message = "Data tidak ditemukan."
 
 
+class ModelUnavailableError(AppError):
+    status_code = 503
+    code = "MODEL_UNAVAILABLE"
+    message = "Snapshot model prakiraan tidak tersedia."
+
+
 def error_payload(code: str, message: str) -> dict[str, dict[str, str]]:
     return {"error": {"code": code, "message": message}}
 
