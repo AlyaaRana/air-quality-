@@ -21,7 +21,10 @@ def create_app() -> FastAPI:
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.cors_origin_list,
+        allow_origins=[
+            *settings.cors_origin_list,
+            "https://air-quality-6ljv.vercel.app",
+        ],        
         allow_credentials=False,
         allow_methods=["GET", "OPTIONS"],
         allow_headers=["*"],
