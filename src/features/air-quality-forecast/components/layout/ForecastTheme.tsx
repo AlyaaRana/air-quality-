@@ -3,55 +3,83 @@ import React from 'react';
 export function ForecastTheme() {
   return (
     <style>{`
-            @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Nunito:wght@400;500;600;700;800&display=swap');
-    
-            .font-display { font-family: 'Bricolage Grotesque', 'Nunito', sans-serif; }
-            .font-body { font-family: 'Nunito', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+            .font-display,
+            .font-body {
+              font-family: Inter, 'Segoe UI', system-ui, sans-serif;
+              font-variant-numeric: tabular-nums;
+            }
     
             .glass-panel {
-              background: linear-gradient(160deg, rgba(36, 47, 55, 0.80), rgba(23, 31, 37, 0.74));
-              backdrop-filter: blur(16px);
-              -webkit-backdrop-filter: blur(16px);
-              border: 1px solid rgba(255, 255, 255, 0.08);
+              background: #ffffff;
+              border: 1px solid #dbe6e1;
+              box-shadow: 0 5px 18px rgba(35, 74, 61, 0.07);
+              transition: border-color 180ms ease, box-shadow 180ms ease;
+            }
+            .glass-panel:hover {
+              border-color: #c7dcd3;
+              box-shadow: 0 8px 22px rgba(35, 74, 61, 0.09);
             }
     
             .detail-gradient-card {
-              background:
-                linear-gradient(160deg, #243038, #182026) padding-box,
-                linear-gradient(135deg, var(--a1), var(--a2), var(--a3)) border-box;
-              border: 1.5px solid transparent;
+              background: #ffffff;
+              border: 1px solid #dbe6e1;
             }
     
             .active-cream-pill {
-              background: var(--cream-grad);
-              color: #1B2226;
+              background: #167c6d;
+              color: #ffffff;
+              box-shadow: 0 2px 7px rgba(22, 124, 109, 0.2);
             }
     
-            .aurora-blob {
-              position: fixed;
-              width: 60vmax;
-              height: 60vmax;
-              border-radius: 9999px;
-              filter: blur(110px);
-              pointer-events: none;
-              transition: background-color 1.8s ease;
-            }
-            @keyframes drift1 { to { transform: translate(12vmax, 8vmax) scale(1.15); } }
-            @keyframes drift2 { to { transform: translate(-10vmax, 10vmax) scale(0.9); } }
-            @keyframes drift3 { to { transform: translate(8vmax, -8vmax) scale(1.2); } }
-    
-            @keyframes mascotBob { 50% { transform: translateY(-3px) rotate(-3deg); } }
-            .mascot-bob { animation: mascotBob 3.6s ease-in-out infinite; }
-    
-            @keyframes pipelinePulse {
-              0%, 14%, 100% { border-color: #2C3841; box-shadow: none; }
-              5% { border-color: #EDE8DC; box-shadow: 0 0 20px rgba(237, 232, 220, 0.25); }
-            }
-            .pipeline-node {
-              animation: pipelinePulse 7.7s infinite;
-              animation-delay: calc(var(--step-idx) * 1.1s);
+            .forecast-page {
+              background:
+                radial-gradient(ellipse at 8% 0%, rgba(194, 231, 215, 0.45), transparent 31rem),
+                #f0f5f2;
+              color: #263632;
             }
     
+            .forecast-page [class~="bg-[#12181C]"] { background-color: #f5f8f6; }
+            .forecast-page [class~="bg-[#192127]"] { background-color: #ffffff; }
+            .forecast-page [class~="bg-[#202A31]"] { background-color: #f3f7f5; }
+            .forecast-page [class~="border-[#2C3841]"] { border-color: #dce6e1; }
+            .forecast-page [class~="text-[#EDE8DC]"] { color: #167c6d; }
+            .forecast-page [class~="text-[#EEEBE3]"] { color: #243630; }
+            .forecast-page [class~="text-[#9AA7AE]"] { color: #5e7169; }
+            .forecast-page [class~="border-[#EDE8DC]"] { border-color: #167c6d; }
+            .forecast-page [class~="hover:border-[#EDE8DC]"]:hover { border-color: #167c6d; }
+            .forecast-page [class~="hover:text-[#EDE8DC]"]:hover { color: #167c6d; }
+            .forecast-page [class~="bg-[#EDE8DC]/10"] { background-color: #e8f4ed; }
+            .forecast-page [class~="border-[#EDE8DC]/35"] { border-color: #b9d8ca; }
+            .forecast-page select { color: #243630; }
+            .forecast-page option { background: #ffffff; color: #243630; }
+            .forecast-page .isometric-map [class~="text-[#EDE8DC]"] { color: #8bd2c2; }
+            .forecast-page .isometric-map [class~="text-[#EEEBE3]"] { color: #e8eef0; }
+            .forecast-page .isometric-map [class~="text-[#9AA7AE]"] { color: #a6b5b8; }
+            .forecast-page .isometric-map [class~="border-[#2C3841]"] { border-color: #35434b; }
+            .forecast-page .isometric-map .active-cream-pill {
+              background: #167c6d;
+              color: #ffffff;
+            }
+            @keyframes dashboard-enter {
+              from { opacity: 0; transform: translateY(10px); }
+              to { opacity: 1; transform: translateY(0); }
+            }
+            .forecast-page > .relative > header,
+            .forecast-page > .relative > main {
+              animation: dashboard-enter 420ms cubic-bezier(0.2, 0.7, 0.25, 1) both;
+            }
+            .forecast-page button,
+            .forecast-page select {
+              transition: color 160ms ease, background-color 160ms ease,
+                border-color 160ms ease, box-shadow 160ms ease;
+            }
+            .forecast-page select:focus-visible,
+            .forecast-page button:focus-visible,
+            .forecast-page input:focus-visible {
+              outline: 2px solid #167c6d;
+              outline-offset: 2px;
+            }
+            .pipeline-node { animation: none; }
             input[type='range'].aqi-slider {
               -webkit-appearance: none;
               appearance: none;
@@ -62,7 +90,7 @@ export function ForecastTheme() {
             input[type='range'].aqi-slider::-webkit-slider-runnable-track {
               height: 5px;
               border-radius: 3px;
-              background: #2C3841;
+              background: #d5e2dc;
             }
             input[type='range'].aqi-slider::-webkit-slider-thumb {
               -webkit-appearance: none;
@@ -70,12 +98,19 @@ export function ForecastTheme() {
               height: 18px;
               margin-top: -6.5px;
               border-radius: 50%;
-              background: #EDE8DC;
-              border: 3px solid #202A31;
+              background: #167c6d;
+              border: 3px solid #ffffff;
             }
-    
             .no-scrollbar::-webkit-scrollbar { display: none; }
             .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+            @media (prefers-reduced-motion: reduce) {
+              *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                scroll-behavior: auto !important;
+                transition-duration: 0.01ms !important;
+              }
+            }
           `}</style>
   );
 }

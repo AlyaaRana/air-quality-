@@ -22,8 +22,6 @@ function reasonText(reason: string | null): string {
       return 'Model hanya tersedia untuk Semarang. Kota lain memakai data sintetis backend.';
     case 'snapshot_unavailable':
       return 'Snapshot model tidak tersedia atau tidak valid. Periksa backend dan coba lagi.';
-    case 'coefficients_not_exported':
-      return 'Koefisien belum diekspor. Jalankan refit dengan `ai/ispu/refit.py`.';
     default:
       return 'Insight model belum tersedia.';
   }
@@ -56,6 +54,7 @@ export function ModelTab({ dashboard }: Props) {
     const maxAbs = rows.reduce((max, row) => Math.max(max, Math.abs(row.value)), 0);
     return rows.map((row) => ({ ...row, pct: maxAbs > 0 ? (Math.abs(row.value) / maxAbs) * 50 : 0 }));
   }, [selectedRegionFeatures]);
+  const hasCoefficients = coefficientRows.length > 0;
 
   const selectedRegionAccuracy = useMemo(() => {
     if (!accuracy?.available) return null;
@@ -145,7 +144,11 @@ export function ModelTab({ dashboard }: Props) {
         </section>
       ) : (
         <>
-          <div className="grid grid-cols-1 lg:grid-cols-[1.2fr_1fr] gap-3">
+          <div
+            className={`grid grid-cols-1 gap-3 ${
+              hasCoefficients ? 'lg:grid-cols-[1.2fr_1fr]' : ''
+            }`}
+          >
             <section className="glass-panel rounded-[24px] p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div className="flex items-center gap-2.5">
@@ -250,7 +253,8 @@ export function ModelTab({ dashboard }: Props) {
               )}
             </section>
 
-            <section className="glass-panel rounded-[24px] p-4 sm:p-5">
+            {hasCoefficients ? (
+              <section className="glass-panel rounded-[24px] p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div className="flex items-center gap-2.5">
                   <span className="w-8 h-8 rounded-[12px] border border-[#EDE8DC]/35 bg-[#EDE8DC]/10 text-[#EDE8DC] grid place-items-center shrink-0">
@@ -282,11 +286,7 @@ export function ModelTab({ dashboard }: Props) {
                 </div>
               </div>
 
-              {!features?.available ? (
-                <div className="rounded-[16px] border border-dashed border-[#2C3841] px-4 py-6 text-sm text-[#9AA7AE]">
-                  {reasonText(features?.reason ?? null)}
-                </div>
-              ) : selectedRegionFeatures ? (
+              {selectedRegionFeatures ? (
                 <>
                   <p className="text-xs text-[#9AA7AE] mb-2">
                     {selectedRegionFeatures.region} · intercept {fmt(selectedRegionFeatures.intercept, 3)} ·
@@ -325,7 +325,8 @@ export function ModelTab({ dashboard }: Props) {
                   </p>
                 </>
               ) : null}
-            </section>
+              </section>
+            ) : null}
           </div>
         </>
       )}

@@ -11,16 +11,16 @@ type Props = { dashboard: ForecastDashboard };
 
 export function StationForecastPanel({ dashboard }: Props) {
   const {
-    activeColor, activeLevel, selectedTimestamp, activeStation, activeAqi, activePalette, mascotMouthPaths,
-    mascotLevel, advisoryText, copySummary, profileIdx, setProfileIdx, adviceCards, metricsGrid,
+    activeColor, activeLevel, selectedTimestamp, activeStation, activeAqi, activePalette,
+    advisoryText, copySummary, profileIdx, setProfileIdx, adviceCards, metricsGrid,
     nowStationAqi, points, selectedLead, setSelectedLead, simDeltas, generatedAt, horizonHours,
     simActive, sourceLabel, staleLabel,
   } = dashboard;
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="contents">
       {/* Station Detail Panel (with gradient border) */}
-      <section className="detail-gradient-card rounded-[24px] p-4 sm:p-5">
+      <section className="detail-gradient-card order-2 lg:col-start-2 lg:row-start-1 rounded-2xl p-4 sm:p-5">
         {/* Top Badge & Day/Hour */}
         <div className="flex flex-wrap items-center gap-2 mb-2">
           <span
@@ -54,11 +54,7 @@ export function StationForecastPanel({ dashboard }: Props) {
         <div className="flex items-center justify-between gap-3">
           <div>
             <h2
-              className="font-display text-[26px] font-extrabold tracking-tight leading-tight bg-clip-text text-transparent"
-              style={{
-                backgroundImage:
-                  'linear-gradient(90deg, #EEEBE3, color-mix(in srgb, var(--a1) 60%, #EEEBE3))',
-              }}
+              className="font-display text-2xl sm:text-[26px] font-bold tracking-tight leading-tight"
             >
               {activeStation.name}
             </h2>
@@ -73,7 +69,7 @@ export function StationForecastPanel({ dashboard }: Props) {
                   <stop offset="1" stopColor={activePalette[1]} />
                 </linearGradient>
               </defs>
-              <circle cx="40" cy="40" r="34" fill="none" stroke="#2C3841" strokeWidth="6" />
+              <circle cx="40" cy="40" r="34" fill="none" stroke="#dce6e1" strokeWidth="6" />
               <circle
                 cx="40"
                 cy="40"
@@ -94,43 +90,20 @@ export function StationForecastPanel({ dashboard }: Props) {
           </div>
         </div>
 
-        {/* Mascot & Contextual Insight Box */}
         <div
-          className="flex items-center gap-3 rounded-[18px] p-3 my-3 border"
+          className="flex items-center gap-3 rounded-xl p-3 my-3 border"
           style={{
-            background:
-              'linear-gradient(120deg, color-mix(in srgb, var(--a1) 18%, transparent), color-mix(in srgb, var(--a2) 12%, transparent))',
-            borderColor: 'color-mix(in srgb, var(--a1) 35%, transparent)',
+            backgroundColor: '#f2f7f4',
+            borderColor: '#dce9e2',
           }}
         >
-          <svg
-            width="46"
-            height="46"
-            viewBox="-22 -22 44 44"
+          <span
+            className="w-10 h-10 rounded-lg grid place-items-center shrink-0 border"
+            style={{ color: activeColor, borderColor: `${activeColor}55`, backgroundColor: '#ffffff' }}
             aria-hidden="true"
-            className="shrink-0 mascot-bob"
           >
-            <circle r="19" fill={activeColor} className="transition-colors duration-500" />
-            <circle cx="-6.5" cy="-3" r="2.4" fill="#192127" />
-            <circle cx="6.5" cy="-3" r="2.4" fill="#192127" />
-            <circle cx="-11" cy="4" r="2.6" fill="#ff8aa8" opacity="0.55" />
-            <circle cx="11" cy="4" r="2.6" fill="#ff8aa8" opacity="0.55" />
-            <path
-              fill="none"
-              stroke="#192127"
-              strokeWidth="2"
-              strokeLinecap="round"
-              d={mascotMouthPaths[mascotLevel]}
-            />
-            {activeAqi > 100 && (
-              <path
-                d="M-12 3h24v7q-12 6-24 0z"
-                fill="#fff"
-                stroke="#192127"
-                strokeWidth="1.2"
-              />
-            )}
-          </svg>
+            <Icon name="wind" size={20} />
+          </span>
           <p className="text-[13px] leading-snug flex-1">{advisoryText}</p>
           <button
             type="button"
@@ -204,11 +177,11 @@ export function StationForecastPanel({ dashboard }: Props) {
       </section>
 
       {/* Tren Udara 72 Jam Card */}
-      <section className="glass-panel rounded-[24px] p-4 sm:p-5">
+      <section className="glass-panel order-3 lg:col-start-2 lg:row-start-2 rounded-2xl p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
           <div>
             <h3 className="font-display text-[15px] font-extrabold leading-tight">Tren Udara 72 Jam</h3>
-            <p className="text-xs text-[#9AA7AE]">Geser atau ketuk grafik buat intip jam lainnya</p>
+            <p className="text-xs text-[#9AA7AE]">Telusuri grafik untuk melihat prakiraan per jam</p>
           </div>
           <span className="inline-flex items-center gap-1.5 border border-[#EDE8DC] text-[#EDE8DC] rounded-full px-2.5 py-0.5 font-display font-extrabold text-xs">
             Sekitar sekarang · AQI {nowStationAqi}

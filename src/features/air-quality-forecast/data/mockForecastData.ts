@@ -97,11 +97,11 @@ export const PROFILES = [
 export const PERIOD_HOURS = { Pagi: 7, Siang: 12, Sore: 17, Malam: 21 };
 
 export const TIPS = [
-  'Hujan itu kayak "nyuci" udara: partikel debunya ikut turun.',
-  'Jam berangkat dan pulang kerja biasanya bikin udara paling berat.',
-  'Malam hari angin melemah, jadi polusi gampang menumpuk.',
-  'Masker kain nggak sebagus N95 buat nahan PM2.5.',
-  'Buka jendela pas AQI lagi paling rendah, bukan pas macet.',
+  'Hujan dapat membantu menurunkan sebagian partikel di udara, tetapi dampaknya berbeda menurut kondisi setempat.',
+  'Aktivitas lalu lintas yang padat dapat meningkatkan konsentrasi polutan di sekitar jalan.',
+  'Angin yang lemah dapat mengurangi penyebaran polutan di suatu kawasan.',
+  'Respirator seperti N95 memberikan perlindungan partikel lebih baik daripada masker kain.',
+  'Periksa kualitas udara sebelum membuka jendela atau beraktivitas di luar ruang.',
 ];
 
 export const ROADS = [

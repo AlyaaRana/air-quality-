@@ -176,12 +176,12 @@ export function TrendChart72H({
       <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="block w-full">
         <defs>
           <linearGradient id="trendAreaGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#8DBEE8" stopOpacity="0.28" />
-            <stop offset="1" stopColor="#8DBEE8" stopOpacity="0" />
+            <stop offset="0" stopColor="#167c6d" stopOpacity="0.24" />
+            <stop offset="1" stopColor="#167c6d" stopOpacity="0" />
           </linearGradient>
           <linearGradient id="trendLineGrad" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0" stopColor="#8DBEE8" />
-            <stop offset="1" stopColor={activePalette[0]} />
+            <stop offset="0" stopColor="#167c6d" />
+            <stop offset="1" stopColor="#43a58f" />
           </linearGradient>
         </defs>
 
@@ -203,14 +203,14 @@ export function TrendChart72H({
           .filter((v) => v < yMax)
           .map((v) => (
             <g key={v}>
-              <line x1={pl} x2={width - pr} y1={Y(v)} y2={Y(v)} stroke="#2C3841" />
-              <text x={pl - 8} y={Y(v) + 3} textAnchor="end" fontSize="10" fill="#9AA7AE">
+              <line x1={pl} x2={width - pr} y1={Y(v)} y2={Y(v)} stroke="#dce6e1" />
+              <text x={pl - 8} y={Y(v) + 3} textAnchor="end" fontSize="10" fill="#6b7c76">
                 {v}
               </text>
             </g>
           ))}
 
-        <polygon points={bandPoints} fill="#8DBEE8" opacity="0.14" />
+        <polygon points={bandPoints} fill="#43a58f" opacity="0.12" />
 
         <polygon
           points={`${simActive ? simPoints : baselinePoints} ${X(Math.min(horizonHours, points.length))},${Y(0)} ${X(1)},${Y(0)}`}
@@ -236,13 +236,13 @@ export function TrendChart72H({
           strokeLinecap="round"
         />
 
-        <line x1={X(0)} x2={X(0)} y1={pt} y2={pt + ih} stroke="#8DBEE8" strokeOpacity="0.5" />
+        <line x1={X(0)} x2={X(0)} y1={pt} y2={pt + ih} stroke="#167c6d" strokeOpacity="0.5" />
         <circle
           cx={X(0)}
           cy={Y(nowAqi)}
           r="5"
-          fill="#8DBEE8"
-          stroke="#192127"
+          fill="#167c6d"
+          stroke="#ffffff"
           strokeWidth="2"
         />
 
@@ -253,7 +253,7 @@ export function TrendChart72H({
             y={height - 8}
             textAnchor="middle"
             fontSize="10"
-            fill={label === 'Sekarang' ? '#8DBEE8' : '#9AA7AE'}
+            fill={label === 'Sekarang' ? '#167c6d' : '#6b7c76'}
           >
             {label}
           </text>
@@ -269,7 +269,7 @@ export function TrendChart72H({
           width="116"
           height="20"
           rx="6"
-          fill="#12181C"
+          fill="#ffffff"
           stroke={selColor}
         />
         <text
@@ -278,7 +278,7 @@ export function TrendChart72H({
           textAnchor="middle"
           fontSize="10.5"
           fontWeight="700"
-          fill="#EEEBE3"
+          fill="#243630"
         >
           {selectedPoint ? formatWibTime(selectedPoint.timestamp) : '--:--'} · AQI {selAqi}
           {simActive ? ' (lokal)' : ''}

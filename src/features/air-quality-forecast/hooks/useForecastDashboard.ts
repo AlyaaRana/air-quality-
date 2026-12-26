@@ -232,14 +232,14 @@ export function useForecastDashboard() {
   const advisoryText = useMemo(() => {
     const adv =
       effectiveAqi <= 50
-        ? 'Udaranya seger banget, bebas mau ngapain aja di luar.'
+        ? 'Kualitas udara baik. Aktivitas luar ruang dapat dilakukan seperti biasa.'
         : effectiveAqi <= 100
-        ? 'Lumayan kok, aman buat aktivitas biasa. Yang gampang batuk atau sesak, bawa masker aja ya.'
+        ? 'Aktivitas normal masih dapat dilakukan. Kelompok sensitif sebaiknya membatasi paparan dan mempertimbangkan masker.'
         : effectiveAqi <= 200
-        ? 'Udaranya mulai berat. Kalau kamu sensitif, kurangi di luar dan pakai masker ya.'
-        : 'Udara lagi nggak bersahabat. Mending di dalam dulu, kalau keluar pakai N95.';
+        ? 'Kualitas udara tidak sehat bagi kelompok sensitif. Kurangi aktivitas luar ruang dan gunakan masker bila diperlukan.'
+        : 'Kualitas udara tidak sehat. Batasi aktivitas luar ruang dan gunakan masker dengan filtrasi tinggi bila harus keluar.';
     const bestSuffix = bestOutdoor
-      ? ` Jam paling enak buat keluar: ${String(bestOutdoor.hour).padStart(2, '0')}.00.`
+      ? ` Waktu dengan prakiraan AQI terendah hari ini sekitar pukul ${String(bestOutdoor.hour).padStart(2, '0')}.00.`
       : '';
     const simSuffix = simActive ? ' Nilai ini termasuk simulasi lokal what-if.' : '';
     return `Di ${activeStation.name}, udara lagi ${activeLevel.toLowerCase()} (AQI ${activeAqi}). ${adv}${bestSuffix}${simSuffix}`;

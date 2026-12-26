@@ -38,16 +38,16 @@ export function MapControlPanel({ dashboard }: Props) {
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="contents">
       {/* Peta Sebaran Udara */}
-      <section className="glass-panel rounded-[24px] p-4 sm:p-5">
+      <section className="glass-panel order-1 lg:col-start-1 lg:row-start-1 rounded-2xl p-4 sm:p-5">
         <div className="flex items-center gap-2.5 mb-3">
           <span className="w-8 h-8 rounded-[12px] border border-[#EDE8DC]/35 bg-[#EDE8DC]/10 text-[#EDE8DC] grid place-items-center shrink-0">
             <Icon name="pin" size={16} />
           </span>
           <div>
-            <h3 className="font-display text-[15px] font-extrabold leading-tight">Peta Sebaran Udara</h3>
-            <p className="text-xs text-[#9AA7AE]">Ketuk salah satu titik buat lihat kondisi udaranya</p>
+            <h3 className="font-display text-base font-bold leading-tight">Peta sebaran udara</h3>
+            <p className="text-xs text-[#9AA7AE]">Pilih stasiun untuk melihat rincian prakiraan</p>
           </div>
         </div>
 
@@ -88,20 +88,17 @@ export function MapControlPanel({ dashboard }: Props) {
           activeAqi={activeAqi}
         />
 
-        {/* Rotating "Tahu nggak?" Tips Bar */}
         <p
-          className="mt-3 text-xs text-[#9AA7AE] rounded-[16px] px-3.5 py-2.5 transition-opacity duration-300"
+          className="mt-3 text-xs text-[#9AA7AE] rounded-xl px-3.5 py-2.5 border border-[#2C3841]"
           style={{
-            background:
-              'linear-gradient(120deg, color-mix(in srgb, var(--a3) 14%, transparent), color-mix(in srgb, var(--a2) 10%, transparent))',
+            backgroundColor: '#f3f7f5',
           }}
         >
-          Tahu nggak? {TIPS[tipIdx]}
+          <span className="font-semibold text-[#EEEBE3]">Catatan</span> · {TIPS[tipIdx]}
         </p>
       </section>
 
-      {/* Coba-coba Cuaca & Waktu (What-If Simulator) */}
-      <section className="glass-panel rounded-[24px] p-4 sm:p-5">
+      <section className="glass-panel order-4 lg:col-start-1 lg:row-start-2 rounded-2xl p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2.5">
             <span className="w-8 h-8 rounded-[12px] border border-[#EDE8DC]/35 bg-[#EDE8DC]/10 text-[#EDE8DC] grid place-items-center shrink-0">
@@ -109,10 +106,10 @@ export function MapControlPanel({ dashboard }: Props) {
             </span>
             <div>
               <h3 className="font-display text-[15px] font-extrabold leading-tight">
-                Coba-coba Cuaca &amp; Waktu
+                Simulasi kondisi
               </h3>
               <p className="text-xs text-[#9AA7AE]">
-                Simulasi lokal — gimana kalau hujan deras? Atau macet parah? Cek di sini.
+                Penyesuaian kondisi cuaca dan lalu lintas secara lokal.
               </p>
             </div>
           </div>
@@ -274,16 +271,16 @@ export function MapControlPanel({ dashboard }: Props) {
         <p className="mt-3 bg-[#12181C] border border-dashed border-[#2C3841] rounded-[16px] px-3.5 py-2.5 text-[13px]">
           {simActive ? (
             <>
-              Simulasi lokal: AQI jadi <b>{activeAqi}</b> (asli API <b>{originalAqiAtSelected}</b>):{' '}
+              Simulasi lokal: AQI menjadi <b>{activeAqi}</b> (prakiraan awal <b>{originalAqiAtSelected}</b>):{' '}
               {activeAqi === originalAqiAtSelected
-                ? 'nggak ada bedanya'
+                ? 'tidak berubah'
                 : `${Math.abs(activeAqi - originalAqiAtSelected)} poin ${
-                    activeAqi < originalAqiAtSelected ? 'lebih bersih, lega!' : 'lebih tinggi, hmm'
+                    activeAqi < originalAqiAtSelected ? 'lebih rendah' : 'lebih tinggi'
                   }`}
               .
             </>
           ) : (
-            'Coba pilih kondisi di atas, lihat gimana hujan, angin, dan macet mengubah udaramu.'
+            'Pilih kondisi di atas untuk melihat pengaruh cuaca dan lalu lintas terhadap nilai AQI.'
           )}
         </p>
       </section>

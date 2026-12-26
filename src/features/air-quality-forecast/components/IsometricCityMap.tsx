@@ -30,7 +30,7 @@ export function IsometricCityMap({
   return (
     <div
       ref={containerRef}
-      className="relative h-[340px] sm:h-[410px] rounded-[18px] overflow-hidden bg-[#0D1317] border border-[#2C3841] map-ambient-glow"
+      className="isometric-map relative h-[340px] sm:h-[410px] rounded-xl overflow-hidden bg-[#0D1317] border border-[#2C3841] map-ambient-glow"
     >
       <div
         className="absolute inset-0 transition-transform duration-300 ease-out"

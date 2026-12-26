@@ -3,7 +3,7 @@ const WIB = 'Asia/Jakarta';
 function parts(iso: string | Date): Record<string, string> {
   const date = typeof iso === 'string' ? new Date(iso) : iso;
   const out: Record<string, string> = {};
-  for (const part of new Intl.DateTimeFormat('en-GB', {
+  for (const part of new Intl.DateTimeFormat('id-ID', {
     timeZone: WIB,
     year: 'numeric',
     month: '2-digit',
